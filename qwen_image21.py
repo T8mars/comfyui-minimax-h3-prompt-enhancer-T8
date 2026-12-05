@@ -593,7 +593,7 @@ class QwenImage21PromptEnhancer(io.ComfyNode):
             category="T8/Qwen Image",
             description=(
                 "Turns text and up to ten ordered reference images into Qwen Image prompts. "
-                "Classic is workflow-compatible; the optional T8 edit rules change only requested content. "
+                "Image edit prioritizes the requested changes and preserves the rest of the reference. "
                 "Cloud and local GGUF channels share the existing T8 provider configuration."
             ),
             inputs=[
@@ -640,7 +640,7 @@ class QwenImage21PromptEnhancer(io.ComfyNode):
                 T8ProviderConfigIO.Input("provider_config", display_name="共享 LLM 渠道配置（可选）", optional=True),
                 io.Combo.Input("rewrite_profile", display_name="编辑规则 / Edit rules", options=edit.PROFILE_OPTIONS,
                                default=edit.LEGACY_PROFILE, optional=True, socketless=True, advanced=True,
-                               tooltip="默认经典兼容，旧工作流不变。编辑专用只改指定部分，多图说明来源，中文需求默认中文；仅图像编辑生效。"),
+                               tooltip="图像编辑自动采用编辑专用规则，只改指定部分并保留其他内容。本字段保留旧工作流值，不再作为编辑任务的第二开关；文生图规则不变。"),
             ],
             outputs=[
                 io.String.Output(display_name="rewritten_prompt"),
@@ -657,7 +657,7 @@ class QwenImage21PromptEnhancer(io.ComfyNode):
         pending_reference_slots = _has_reference_slots(reference_images, kwargs)
         reference_images = _coerce_reference_images(reference_images, kwargs)
         del kwargs
-        if input_mode == INPUT_MODE_EDIT and rewrite_profile == edit.EDIT_PROFILE:
+        if input_mode == INPUT_MODE_EDIT:
             media_plan, _ = _edit_image_plan(reference_images)
         else:
             media_plan = _image_plan(reference_images)
@@ -718,7 +718,9 @@ class QwenImage21PromptEnhancer(io.ComfyNode):
         max_chars = int(max_output_chars or 0)
         if rewrite_profile not in (None, *edit.PROFILE_OPTIONS):
             raise QwenImage21PromptEnhancerError("Unsupported edit rules profile.")
-        edit_mode = input_mode == INPUT_MODE_EDIT and rewrite_profile == edit.EDIT_PROFILE
+        # Image edit is an explicit user task, including in historical Classic workflows.
+        # Keep rewrite_profile as a saved compatibility field, not a second task switch.
+        edit_mode = input_mode == INPUT_MODE_EDIT
         image_map = []
         if edit_mode:
             media_plan, image_map = _edit_image_plan(reference_images)

@@ -1,5 +1,6 @@
 """CPU authoring contracts. No model/video-benefit or downstream-binding claims."""
 import asyncio
+from qwen_edit_baseline_projection import allow_qwen_image_edit_mode_fix
 from visual_style_baseline_projection import without_style_signature, without_style_inputs, project_style_ast
 from h3_length_baseline_projection import allow_h3_target_widget_range
 import ast
@@ -298,6 +299,8 @@ class VisualMarkerTests(unittest.TestCase):
         for path in ("seedance20.py", "music3.py", "yue2.py", "qwen_image21.py",
                      "web/js/minimax_h3_prompt_enhancer.js"):
             old = subprocess.check_output(["git", "show", BASELINE+":"+path], cwd=GIT_ROOT)
+            if path == "qwen_image21.py":
+                old = allow_qwen_image_edit_mode_fix(old)
             if path == "seedance20.py":
                 self.assertEqual(ast.dump(project_style_ast((ROOT/path).read_text(encoding="utf-8"))), ast.dump(ast.parse(old)), path)
             else:

@@ -16,6 +16,22 @@ reproduction shape; we have **not** deployed this branch to RunningHub.
 
 ## Required gate for each new or changed node
 
+### 2026-12-05: Qwen Image edit follows the selected input mode
+
+Image edit selects the existing T8 edit contract in validation and execution,
+even when historical workflows omit rewrite_profile or save Classic. Preserve
+all 23 saved fields, defaults, node IDs, four outputs and frontend migrations.
+Text-to-image frozen core functions remain unchanged. The existing nonserialized
+edit status action follows input_mode directly; no widget or socket is added.
+Linked STRING/IMAGE nulls still defer to execution.
+
+Regression gates cover None/Classic/Edit-aware profiles, original source canvas,
+exact editing briefs and lettering, unchanged text-to-image messages, and the
+real-extension Chrome status/save/reload checks. Local Qwen3.5-9B tests on the
+same 512x384 cube fixture returned explicit color/background edit directives and
+4:3, while old Classic routing returned full scene descriptions and 2:3. This is
+prompt-output evidence, not rendered image quality or RunningHub acceptance.
+
 ### 2026-11-11: local model picker and external dimensions
 
 Actual mouse selection reproduced a callback-order defect: the native combo

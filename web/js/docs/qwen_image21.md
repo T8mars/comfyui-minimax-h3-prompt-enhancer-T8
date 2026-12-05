@@ -20,15 +20,18 @@ ratio. `qwen_image_request_json` is a downstream request description and
 `enhancement_report_json` records parsing, correction, image count and length
 status without storing API keys or response bodies.
 
-## 两种规则 / Two profiles
+## 模式与旧工作流 / Mode routing
 
-高级设置中的 **编辑规则 / Edit rules**：
+从 1.43.1 起，**输入模式 / Input mode** 直接决定规则：
 
-- **经典兼容 / Classic**：默认值，旧工作流仍使用原来的英文画面描述规则。
-- **编辑专用（T8）/ Edit-aware**：仅在 Image edit 生效。先写清改哪里、怎么改，
-  不改的身份、饰品、产品与构图引用原图保留，不强迫小修改扩成一大段。
-  中文需求默认中文描述，英文及其他语言默认英文；可在需求写“用英文描述”等。
-  描述语言与画内文字分开，指定的文字原样保留，不自动翻译。
+- **文生图 / Text-to-image**：保留冻结 Skill 与原来的英文画面描述规则。
+- **图像编辑 / Image edit**：自动使用编辑专用规则。先写清改哪里、怎么改，
+  其他身份、饰品、产品与构图引用原图保留，不强迫小修改扩成整幅图的长描述。
+  中文需求默认中文，英文及其他语言默认英文；可明确指定描述语言。
+  指定的画内文字原样保留，不自动翻译。
+
+高级设置中的 **编辑规则 / Edit rules** 保留旧的 Classic/Edit-aware 保存值，
+以维持工作流字段兼容；它不再作为图像编辑的第二个开关。
 
 Example: `把图1人物放进图2的街道，保持人物身份，招牌写上“OPEN”`.
 The new contract identifies the person source as `<image1>` and the canvas as
@@ -36,7 +39,7 @@ The new contract identifies the person source as `<image1>` and the canvas as
 ratio. The LLM's semantic choice still needs human review; structural validation
 cannot prove identity preservation or the quality of the final image.
 
-This opt-in contract is written for general-purpose cloud/local LLMs. It is not
+This edit contract is written for general-purpose cloud/local LLMs. It is not
 a dedicated Qwen PE checkpoint. Dedicated PE users can install the separate
 [T8 Qwen Image Prompt Rewrite nodes](https://github.com/T8mars/Comfyui-Qwen-Image-Prompt-Rewrite-T8);
 this node does not load or bridge those weights and has no mandatory dependency
@@ -79,7 +82,7 @@ The nonserializable status action shows the last profile, checked language,
 follow target and resolved ratio. Changing widgets marks it **Changed** until
 the next execution. It checks structure only, never promises actual RGBA output
 or preservation quality. Repeated changes do not append status widgets or height.
-Classic normally keeps this action hidden. Unchecked drafts are visibly warned.
+Image edit shows this action regardless of the saved profile. Unexecuted text-to-image keeps the edit-only action hidden. Unchecked drafts are visibly warned.
 
 ## Length and failure behavior
 

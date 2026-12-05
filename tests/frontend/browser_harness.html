@@ -818,6 +818,15 @@ try {
   const editProfile = qwenNode.widgets.find(w => w.name === "rewrite_profile");
   const editInputMode = qwenNode.widgets.find(w => w.name === "input_mode");
   editInputMode.value = "图像编辑 / Image edit";
+  editProfile.value = "经典兼容 / Classic";
+  editInputMode.callback(editInputMode.value);
+  const classicEditStatus = qwenNode.widgets.find(w => w.name.includes("配置已修改"));
+  check(classicEditStatus && !classicEditStatus.hidden,
+    "Qwen Image edit exposes its status with historical Classic saved values");
+  editInputMode.value = "文生图 / Text-to-image";
+  editInputMode.callback(editInputMode.value);
+  check(classicEditStatus.hidden, "Qwen unexecuted text-to-image keeps edit-only status hidden");
+  editInputMode.value = "图像编辑 / Image edit";
   editProfile.value = "编辑专用（T8）/ Edit-aware";
   editProfile.callback(editProfile.value);
   const statusWidget = qwenNode.widgets.find(w => w.name.includes("配置已修改"));

@@ -133,7 +133,7 @@ export function installQwenImage21Status(node) {
     let last = null;
     let stale = false;
     const find = name => node.widgets?.find(widget => widget.name === name);
-    const active = () => find("input_mode")?.value === "图像编辑 / Image edit" && find("rewrite_profile")?.value === EDIT_PROFILE;
+    const active = () => find("input_mode")?.value === "图像编辑 / Image edit";
     let summary = "编辑专用：只改指定部分，其他内容引用原图保留。多图可写‘图1人物放进图2场景’；固定比例优先。";
     const widget = addAction(node, "编辑结果状态 / Edit status", summary, () => window.alert(summary));
     const refresh = () => {

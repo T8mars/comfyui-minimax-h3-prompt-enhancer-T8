@@ -1,6 +1,7 @@
 """Freeze the 1.36 node prefix and existing examples, with only MOSS opt-in edits."""
 from visual_style_baseline_projection import project_style_ast
 from h3_length_baseline_projection import allow_h3_target_ceiling_fix
+from qwen_edit_baseline_projection import allow_qwen_image_edit_mode_fix
 import ast
 import asyncio
 from pathlib import Path
@@ -52,6 +53,9 @@ class AuthoringCompatibility(unittest.TestCase):
                 old = frozen(name).decode("utf-8").replace("\r\n", "\n")
                 self.assertEqual(old.count("dynamic_prompts=True,"), 1)
                 self.assertEqual(path.read_text(encoding="utf-8"), old.replace("dynamic_prompts=True,", "dynamic_prompts=False,", 1), name)
+            elif name == "qwen_image21.py":
+                self.assertEqual(path.read_bytes().replace(b"\r\n", b"\n"),
+                                 allow_qwen_image_edit_mode_fix(frozen(name)), name)
             else:
                 self.assertEqual(path.read_bytes().replace(b"\r\n", b"\n"), frozen(name).replace(b"\r\n", b"\n"), name)
 

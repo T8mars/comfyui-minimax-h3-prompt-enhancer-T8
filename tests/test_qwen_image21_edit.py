@@ -153,6 +153,42 @@ class EditExecutionTests(unittest.TestCase):
             })
         return output, request
 
+    def test_image_edit_uses_edit_contract_with_default_or_historical_profile(self):
+        for profile in (None, edit.LEGACY_PROFILE, edit.EDIT_PROFILE):
+            with self.subTest(profile=profile):
+                output, request = self.run_cloud([json.dumps(payload())], rewrite_profile=profile)
+                self.assertEqual(request.call_args.args[2][0]["content"], edit.load_contract())
+                self.assertEqual(json.loads(output[3])["rewrite_profile"], edit.EDIT_CONTRACT_VERSION)
+                self.assertEqual(output[1], "36:53")
+                self.assertEqual(json.loads(output[2])["image_map"][0]["tag"], "<image1>")
+
+    def test_image_edit_default_keeps_literal_linked_instruction_in_request(self):
+        brief = '只将招牌文字替换成 "OPEN"，原图人物、背景和构图保持不变。'
+        output, request = self.run_cloud([json.dumps(payload('将原图招牌文字替换成 "OPEN"，其他内容保持不变。'))],
+                                       prompt=brief, rewrite_profile=edit.LEGACY_PROFILE)
+        content = request.call_args.args[2][1]["content"]
+        text = content if isinstance(content, str) else content[0]["text"]
+        self.assertIn(brief, text)
+        self.assertIn('"OPEN"', output[0])
+
+    def test_default_edit_defers_unresolved_linked_text_and_image_inputs(self):
+        for profile in (None, edit.LEGACY_PROFILE, edit.EDIT_PROFILE):
+            with self.subTest(profile=profile):
+                self.assertTrue(qwen.QwenImage21PromptEnhancer.validate_inputs(
+                    prompt=None, input_mode=qwen.INPUT_MODE_EDIT,
+                    reference_images={"reference_image_0": None}, rewrite_profile=profile))
+
+    def test_text_to_image_messages_do_not_change_with_saved_profile(self):
+        messages = []
+        for profile in (None, edit.LEGACY_PROFILE, edit.EDIT_PROFILE):
+            output, request = self.run_cloud([json.dumps({"rewritten_prompt": "A square icon.", "wh_ratio": "1:1"})],
+                                            input_mode=qwen.INPUT_MODE_TEXT, reference_images=None,
+                                            rewrite_profile=profile)
+            messages.append(request.call_args.args[2])
+            self.assertEqual(json.loads(output[3])["schema_version"], "t8-qwen-image-21-report/v1")
+        self.assertEqual(messages[0], messages[1])
+        self.assertEqual(messages[1], messages[2])
+
     def test_original_image_map_numeric_sort_aliases_and_batches(self):
         first = np.zeros((2, 9, 7, 3), dtype=np.float32)
         last = np.zeros((6, 5, 3), dtype=np.float32)

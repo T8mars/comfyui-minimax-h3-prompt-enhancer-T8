@@ -1,5 +1,22 @@
 # Qwen T8 edit rules: acceptance evidence and boundaries
 
+## 1.43.1 follow-up: automatic Image edit routing
+
+As of 2026-12-05, selecting Image edit automatically uses the existing edit
+contract, including old workflows with a missing/None/Classic rewrite_profile.
+That field remains serialized for compatibility and is no longer a second task
+switch. Text-to-image rules, input/output positions and providers are unchanged.
+The frontend status action also follows input_mode directly.
+
+A real local Qwen3.5-9B Q8 comparison used the same 512x384 synthetic cube,
+matching vision projector, exact Chinese briefs, seed 42 and token budgets.
+The old branch produced long scene descriptions and chose 2:3 for both color
+and background edits. The corrected branch produced explicit edit directives
+and the original 4:3 canvas in both cases. No downstream image was generated.
+The 1.28.x opt-in instructions below describe those historical releases.
+
+## Historical 1.28.x evidence
+
 Date: 2026-10-01. Candidate: 1.28.2 (feature introduced in 1.28.0). Frozen compatibility baseline:
 `637036b0bd0ef4e966691983c20e82c2435761ea` (1.27.1).
 

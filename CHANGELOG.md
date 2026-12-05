@@ -3,6 +3,19 @@
 All notable changes to this project are documented here. Versions follow
 Semantic Versioning and match the versions published to the Comfy Registry.
 
+## [1.43.1] - 2026-12-05
+
+- Make Qwen Image 2.1's **Image edit** mode select the edit-instruction contract
+  automatically, including old workflows saved with Classic or without a
+  profile. Previously those workflows could produce a full image description
+  and choose a new default canvas instead of preserving the requested edit.
+- Show the edit status action whenever Image edit is selected. Preserve all
+  input/output IDs, saved widget positions, text-to-image rules and providers.
+- Add default/legacy-profile routing, original-canvas, linked-input and browser
+  status regressions. A local Qwen3.5-9B two-case comparison confirmed explicit
+  color/background edit directives and the original 4:3 canvas; downstream
+  rendered-image quality was not evaluated.
+
 ## [1.43.0] - 2026-11-22
 
 - Add the opt-in `兔子-舞蹈 / Dance` directional Skill to the existing MiniMax H3
