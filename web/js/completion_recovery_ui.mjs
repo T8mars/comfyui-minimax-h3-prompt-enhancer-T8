@@ -25,7 +25,7 @@ function hideInternalWidget(widget) {
 }
 
 
-export function addCompletionRecoveryButton(node, component, { beforeQueue = null } = {}) {
+export function addCompletionRecoveryButton(node, component, { beforeQueue = null, queuePrompt = (...args) => app.queuePrompt(...args) } = {}) {
     const slotWidget = node.widgets?.find((widget) => widget.name === "recovery_slot");
     const actionWidget = node.widgets?.find((widget) => widget.name === "recovery_action");
     if (!slotWidget || !actionWidget) return null;
@@ -43,6 +43,7 @@ export function addCompletionRecoveryButton(node, component, { beforeQueue = nul
             if (recovering) return;
             recovering = true;
             try {
+                node.t8EnsureRecoverySlot?.();
                 await restoreCompletionResult({
                     node,
                     component,
@@ -51,7 +52,7 @@ export function addCompletionRecoveryButton(node, component, { beforeQueue = nul
                     beforeQueue,
                     fetchFn: (...args) => globalThis.fetch(...args),
                     alertFn: (message) => window.alert(message),
-                    queuePrompt: (...args) => app.queuePrompt(...args),
+                    queuePrompt,
                 });
             } finally {
                 recovering = false;

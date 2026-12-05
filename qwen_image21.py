@@ -615,7 +615,7 @@ class QwenImage21PromptEnhancer(io.ComfyNode):
                     default=0,
                     min=0,
                     max=MAX_PROMPT_CHARS,
-                    step=100,
+                    step=1,
                     tooltip="0 让模型自行决定完整长度；非零会执行一次有界长度纠正，超出时保留完整结果并在报告标记。",
                 ),
                 io.Combo.Input("wh_ratio", display_name="尺寸比例 / Aspect ratio", options=RATIO_OPTIONS, default="auto"),
@@ -629,7 +629,7 @@ class QwenImage21PromptEnhancer(io.ComfyNode):
                 io.Combo.Input("local_model", display_name="本地 GGUF 主模型", options=list_gguf_models(), default=DEFAULT_MODEL_FILENAME, optional=True, advanced=True),
                 io.Combo.Input("local_mmproj", display_name="本地视觉投影器", options=list_mmproj_models(), default=AUTO_MMPROJ, optional=True, advanced=True),
                 io.Int.Input("local_context_size", display_name="本地上下文 Token", default=DEFAULT_CONTEXT_SIZE, min=8192, max=65536, step=4096, optional=True, advanced=True),
-                io.Int.Input("local_max_tokens", display_name="本地单次生成 Token（含思考）", default=DEFAULT_MAX_TOKENS, min=256, max=MAX_OUTPUT_TOKENS, step=1024, optional=True, advanced=True),
+                io.Int.Input("local_max_tokens", display_name="本地单次生成 Token（含思考）", default=DEFAULT_MAX_TOKENS, min=256, max=MAX_OUTPUT_TOKENS, step=1, optional=True, advanced=True),
                 io.Combo.Input("local_think_mode", display_name="本地思考模式", options=LOCAL_THINK_OPTIONS, default=LOCAL_THINK_OFF, optional=True, advanced=True),
                 io.Combo.Input("local_reasoning_effort", display_name="本地推理强度", options=LOCAL_REASONING_OPTIONS, default="medium", optional=True, advanced=True),
                 io.Float.Input("local_video_sample_fps", display_name="本地视觉采样率", default=DEFAULT_VIDEO_SAMPLE_FPS, min=0.25, max=8.0, step=0.25, optional=True, advanced=True),
@@ -651,7 +651,10 @@ class QwenImage21PromptEnhancer(io.ComfyNode):
         )
 
     @classmethod
-    def validate_inputs(cls, prompt="", input_mode=INPUT_MODE_TEXT, reference_images=None, wh_ratio="auto", max_output_chars=0, transparent_alpha=False, rewrite_profile=edit.LEGACY_PROFILE, **kwargs):
+    def validate_inputs(cls, prompt="", input_mode=INPUT_MODE_TEXT, reference_images=None, wh_ratio="auto", max_output_chars=0, transparent_alpha=False, rewrite_profile=edit.LEGACY_PROFILE, recovery_action=RECOVERY_ACTION_NORMAL, **kwargs):
+        if recovery_action == RECOVERY_ACTION_RESTORE:
+            # Recovery reads a prior four-string checkpoint, not current inputs.
+            return True
         if rewrite_profile not in (None, *edit.PROFILE_OPTIONS):
             return "Unsupported edit rules profile."
         pending_reference_slots = _has_reference_slots(reference_images, kwargs)
@@ -672,6 +675,11 @@ class QwenImage21PromptEnhancer(io.ComfyNode):
         # touching any model or API.
         _validate_mode(str(prompt or ""), input_mode, media_plan, str(wh_ratio or "auto"), int(max_output_chars or 0), bool(transparent_alpha), require_prompt=prompt is not None)
         return True
+
+    @classmethod
+    def fingerprint_inputs(cls, recovery_action=RECOVERY_ACTION_NORMAL, **kwargs):
+        # A second restore may refer to a newer checkpoint with identical widgets.
+        return float("NaN") if recovery_action == RECOVERY_ACTION_RESTORE else False
 
     @classmethod
     @strata_execution

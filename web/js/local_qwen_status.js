@@ -45,7 +45,7 @@ function selectedModelSummary(node, payload) {
         : "视觉：未找到匹配 mmproj（文字仍可使用）";
     const verification = {
         project_tested_pinned_size_match: "项目实测型号（文件大小与固定版本一致）",
-        runtime_supported_unverified: "运行时可识别，尚未做本项目质量验收",
+        runtime_supported_unverified: "已读元数据；文件发现不代表当前运行时已验证",
         discovered_unverified: "仅发现文件，需运行兼容性检查",
     }[model.verification_tier] || "未分级";
     return `当前模型：${model.identifier}\n能力：${metadata}\n${vision}\n验证级别：${verification}`;
@@ -77,10 +77,11 @@ export async function showLocalQwenStatus(node = null) {
         visionReady ? "视觉能力：至少一组模型/mmproj 已匹配。" : "视觉能力：未就绪；文字模型仍可用于 Music 3 或纯文字提示词。",
         `已发现：${payload.model_count || 0} 个主模型，${payload.projector_count || 0} 个视觉投影器。`,
         backends ? `可用运行时：\n  - ${backends}` : "可用运行时：无。",
-        "AUTO 会优先使用固定 llama-server，也可自动复用当前 ComfyUI 的 llama-cpp-python。",
+        "后端选择：Qwen4 优先使用兼容的 llama-cpp-python；其他模型通常先用可用的 llama-server（Registry 安装仅使用 Python 后端）。",
         selectedModelSummary(node, payload),
-        `模型目录：${payload.model_directory || "未知"}`,
-        "支持目录下任意层级子文件夹；点击本按钮会重新扫描并刷新节点下拉列表。",
+        `主模型目录：${payload.model_directory || "未知"}`,
+        `视觉投影器目录：LLM 或 ${Array.isArray(payload.projector_directories) && payload.projector_directories.join("；") || "ComfyUI/models/clip_vision"}`,
+        "支持子文件夹和 extra_model_paths.yaml 注册的外部目录；扫描会刷新下拉列表。",
         warnings ? `检测提示：\n${warnings}` : "",
         "兼容边界：GGUF 被发现不等于质量已验证；图像/视频分析必须有匹配 mmproj。",
         "视频边界：按真实时间戳采样可见画面，不读取视频音轨。",
@@ -100,7 +101,7 @@ export async function copyLocalModelDirectory() {
             window.prompt("复制本地 GGUF 模型目录：", path);
             return;
         }
-        window.alert(`模型目录已复制：\n${path}\n\n主模型与 mmproj 均可放在此目录或任意子目录。`);
+        window.alert(`模型目录已复制：\n${path}\n\n主模型与 mmproj 均可放在此目录。mmproj 也可放在 clip_vision；支持子目录及注册的外部目录。`);
     } catch (error) {
         window.alert(`无法读取模型目录：${error?.message || error}`);
     }

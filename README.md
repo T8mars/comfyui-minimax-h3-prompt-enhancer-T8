@@ -838,7 +838,7 @@ OpenAI 官方 Chat Completions 明确定义了图片输入，但通用 `video_ur
 
 ### 本地 GGUF（llama.cpp / Qwen，离线推理）
 
-本地渠道是三个现有节点的第 4 个互斥 provider，不会新增或替换节点，也不会改变 H3、Seedance 2.0、Music 3 各自的提示词合同。运行时不需要 API Key、Base URL 或云端模型 ID。节点不再把可用范围锁死为两个文件名：会递归扫描 `ComfyUI/models/LLM`，读取轻量 GGUF 元数据，区分主模型与 mmproj，并为视觉模型推荐同名/同目录投影器。
+本地渠道是三个现有节点的第 4 个互斥 provider，不会新增或替换节点，也不会改变 H3、Seedance 2.0、Music 3 各自的提示词合同。运行时不需要 API Key、Base URL 或云端模型 ID。节点不再把可用范围锁死为两个文件名：会递归扫描 `ComfyUI/models/LLM`，读取轻量 GGUF 元数据，区分主模型与 mmproj，并为视觉模型推荐同名/同目录投影器。视觉投影器也可放原有 `models/clip_vision`；两类目录均支持 ComfyUI 的外部目录注册。Qwen4 两套来源的配对及运行时要求见 [本地 Qwen4 接入](docs/LOCAL_QWEN4.md)。
 
 云平台可把 `models/LLM` 中的模型做成文件软链接以去重。链接目标可以位于目录外、使用相对地址，也可以只是没有 `.gguf` 后缀的 UUID；链接入口本身也允许是无后缀 UUID。无后缀条目只有在实际内容以 GGUF 魔数开头时才会出现在下拉列表，普通 UUID 文件、目录和失效链接会被忽略。节点保存并显示 `models/LLM` 内的相对条目标识，执行时再解析到真实文件，因此不会要求云平台暴露绝对存储地址。更新后请完整重启 ComfyUI，或点击“检查本地 Qwen 安装 / 扫描 GGUF”刷新目录。
 

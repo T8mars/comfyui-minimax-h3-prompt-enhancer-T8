@@ -3,6 +3,52 @@
 All notable changes to this project are documented here. Versions follow
 Semantic Versioning and match the versions published to the Comfy Registry.
 
+## [Unreleased]
+
+## [1.44.0] - 2026-12-05
+
+- Discover GGUF projectors in the original `models/clip_vision` directories as
+  well as existing LLM folders and ComfyUI-registered external roots. Expose
+  same-name external assets with qualified identifiers instead of hiding them.
+- Add independent OpenUncensored / AtomicChat AD Qwen4 asset pairing and
+  architecture/projection-dimension checks. Shared `general.name` is not proof
+  that their projectors are interchangeable.
+- Use Qwen4's embedded template and native llama-cpp-python multimodal API in
+  both runtime distributions; text-only requests do not load a projector.
+  Keep existing node IDs, workflow fields, defaults and other providers intact.
+  Reload warm runtimes when an asset at the same path changes.
+- Preserve Qwen4's native reasoning-end control token and return only its
+  completed final answer, rather than concatenating hidden-boundary reasoning
+  with JSON or prompt text. Reject a thinking run without a completed answer.
+- Fix Qwen Image's node-local Run and Restore buttons to queue connected
+  T8 Show Text outputs instead of the non-output enhancer node. Add a prompt
+  preview if needed and do not trigger downstream image generation.
+- Preserve custom Qwen canvas height, reflect the effective shared provider in
+  scan/status controls, and ignore stale cloud credential aliases on the offline
+  Local Qwen route. Preserve exact integer token budgets in Qwen and Shared Config.
+- Keep Qwen canvas status tied to the submitted settings, prevent duplicate
+  node-button submissions while queued or running, isolate recovery by workflow,
+  and restore without re-validating empty current prompt/reference inputs.
+  Reuse rerouted text previews and reflect native bypassed shared-config routing.
+- Unblock Qwen preview after a pending job was cleared, without allowing a
+  duplicate live job or treating queue-read errors as cancellation. Mark
+  results stale when a fixed seed changes during execution.
+- Keep Qwen Image reference, prompt and settings sockets in their saved order
+  during native clipboard paste and subgraph packing/unpacking, so image edits
+  keep receiving the linked instruction instead of a fallback value.
+- Mark a Qwen result as changed if a linked input outside its subgraph was
+  edited during or after that result's execution. A later edit does not start
+  another job or remove the previous output.
+- Resolve the effective shared Qwen provider across subgraphs for canvas
+  controls. If an OpenAI-compatible Base URL is supplied by a link, do not
+  show capabilities for the unused widget URL.
+- Place newly added Qwen text previews near the enhancer unless their boxes
+  actually collide. Keep the exact typed integer for the image prompt length
+  limit instead of snapping it to a multiple of 100.
+- Reuse connected Qwen text previews inside native subgraphs or behind a
+  bypassed text transform. Queue only the exact text preview targets, not an
+  unrelated branch or a newly created duplicate.
+
 ## [1.43.1] - 2026-12-05
 
 - Make Qwen Image 2.1's **Image edit** mode select the edit-instruction contract

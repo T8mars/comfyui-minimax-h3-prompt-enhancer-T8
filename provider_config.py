@@ -176,9 +176,10 @@ def merge_provider_config(
         if key in provider_config:
             result[key] = provider_config[key]
     result["provider_request_options"] = provider_config.get("provider_request_options")
-    # Existing connected/saved api_key remains authoritative.  The alias is
-    # only resolved at execution time and is never copied into a workflow.
-    if not str(result.get("api_key") or "").strip():
+    # Existing connected/saved api_key remains authoritative for cloud routes.
+    # A retained cloud alias must not block an offline Local Qwen run after a
+    # switch from cloud; leave it saved so switching back still works.
+    if provider != PROVIDER_LOCAL and not str(result.get("api_key") or "").strip():
         alias = str(provider_config.get("credential_alias") or "").strip()
         if alias:
             try:
@@ -238,7 +239,9 @@ class T8LLMProviderConfig(io.ComfyNode):
                     default=DEFAULT_MAX_TOKENS,
                     min=256,
                     max=MAX_OUTPUT_TOKENS,
-                    step=1024,
+                    # The native INT widget rounds steps from min=256, which
+                    # would turn a common valid budget such as 2048 into 2304.
+                    step=1,
                     advanced=True,
                     tooltip=(
                         "这是思考过程与最终正文的生成上限。输入文字及已连接的图/视频会优先保留，"

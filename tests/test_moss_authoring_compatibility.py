@@ -56,6 +56,35 @@ class AuthoringCompatibility(unittest.TestCase):
             elif name == "qwen_image21.py":
                 self.assertEqual(path.read_bytes().replace(b"\r\n", b"\n"),
                                  allow_qwen_image_edit_mode_fix(frozen(name)), name)
+            elif name == "provider_config.py":
+                # Allow only the two independently tested native Local Qwen
+                # regressions; everything else still compares byte for byte.
+                original = frozen(name).replace(b"\r\n", b"\n")
+                pairs = (
+                    (
+                        b'    # Existing connected/saved api_key remains authoritative.  The alias is\n'
+                        b'    # only resolved at execution time and is never copied into a workflow.\n'
+                        b'    if not str(result.get("api_key") or "").strip():\n',
+                        b'    # Existing connected/saved api_key remains authoritative for cloud routes.\n'
+                        b'    # A retained cloud alias must not block an offline Local Qwen run after a\n'
+                        b'    # switch from cloud; leave it saved so switching back still works.\n'
+                        b'    if provider != PROVIDER_LOCAL and not str(result.get("api_key") or "").strip():\n',
+                    ),
+                    (
+                        b'                    min=256,\n'
+                        b'                    max=MAX_OUTPUT_TOKENS,\n'
+                        b'                    step=1024,\n',
+                        b'                    min=256,\n'
+                        b'                    max=MAX_OUTPUT_TOKENS,\n'
+                        b'                    # The native INT widget rounds steps from min=256, which\n'
+                        b'                    # would turn a common valid budget such as 2048 into 2304.\n'
+                        b'                    step=1,\n',
+                    ),
+                )
+                for old, new in pairs:
+                    self.assertEqual(original.count(old), 1)
+                    original = original.replace(old, new, 1)
+                self.assertEqual(path.read_bytes().replace(b"\r\n", b"\n"), original, name)
             else:
                 self.assertEqual(path.read_bytes().replace(b"\r\n", b"\n"), frozen(name).replace(b"\r\n", b"\n"), name)
 

@@ -56,6 +56,11 @@ except ImportError:
 NODE_ROOT = Path(__file__).resolve().parent
 RUNTIME_ROOT = NODE_ROOT / "runtime" / "local_qwen"
 RUNTIME_CONFIG_PATH = RUNTIME_ROOT / "runtime_config.json"
+try:
+    from .local_qwen4_support import is_qwen4, validate_python_runtime, configure_chat, template_arguments, asset_identity, final_answer
+except ImportError:
+    from local_qwen4_support import is_qwen4, validate_python_runtime, configure_chat, template_arguments, asset_identity, final_answer
+
 LLAMA_CPP_PYTHON_WHEELS_URL = "https://github.com/JamePeng/llama-cpp-python/releases"
 DEFAULT_MODEL_FILENAME = "Qwen3.8-27B-Q4_K_M.gguf"
 UNCENSORED_MODEL_FILENAME = "qwen3.8-27b-uncensored-fp8-q4_k_m.gguf"
@@ -459,6 +464,7 @@ class LlamaServer:
         self.think_mode = bool(think_mode)
         self.port = self._find_free_port()
         self.token = secrets.token_urlsafe(32)
+        self._qwen4 = is_qwen4(model_info_for_path(model))
         self.process: subprocess.Popen[bytes] | None = None
         self.log = tempfile.TemporaryFile(mode="w+b")
         self._stop_lock = threading.RLock()
@@ -643,6 +649,11 @@ class LlamaServer:
                 repeat_penalty=1.0,
             )
 
+        if getattr(self, "_qwen4", False):
+            arguments = template_arguments(think_mode, reasoning_effort)
+            payload["chat_template_kwargs"].update(arguments)
+            if think_mode:
+                payload["reasoning_effort"] = arguments["reasoning_effort"]
         completed = threading.Event()
         if response_format is not None:
             payload["response_format"] = response_format
@@ -742,9 +753,16 @@ class LlamaPythonRuntime:
             raise LocalQwenRuntimeError(
                 "llama-cpp-python could not be imported from the active ComfyUI Python environment."
             ) from error
+        model_info = model_info_for_path(self.model)
+        self._qwen4 = is_qwen4(model_info)
+        if self._qwen4:
+            from llama_cpp import __version__
+            try:
+                validate_python_runtime(Llama, __version__, model_info)
+            except (TypeError, ValueError) as error:
+                raise LocalQwenRuntimeError(str(error)) from error
         handler = None
-        if self.mmproj is not None:
-            model_info = model_info_for_path(self.model)
+        if self.mmproj is not None and not self._qwen4:
             architecture = model_info.architecture if model_info else ""
             handler_class, handler_options = self._handler_class(architecture)
             try:
@@ -779,7 +797,18 @@ class LlamaPythonRuntime:
                     "enable_thinking": self.think_mode,
                     "preserve_thinking": False,
                 }
+            if self._qwen4:
+                llama_options["use_mmap"] = True
+                if self.mmproj is not None:
+                    llama_options["mmproj_path"] = str(self.mmproj)
+                    llama_options["chat_handler_kwargs"] = {
+                        "verbose": False, "use_gpu": True,
+                        "image_min_tokens": 1024, "image_max_tokens": 1024,
+                    }
             self.llm = Llama(**llama_options)
+            if self._qwen4:
+                configure_chat(self.llm, self.think_mode)
+                self.chat_handler = self.llm.chat_handler
         except (TypeError, ValueError, RuntimeError, OSError) as error:
             self.stop()
             raise LocalQwenRuntimeError(
@@ -817,13 +846,17 @@ class LlamaPythonRuntime:
         reasoning_effort: str,
         response_format: dict[str, Any] | None = None,
     ) -> tuple[str, dict[str, Any]]:
-        del reasoning_effort
         if self.llm is None:
             raise LocalQwenRuntimeError("llama-cpp-python model is not loaded.")
         if bool(think_mode) != self.think_mode and self.mmproj is not None:
             raise LocalQwenRuntimeError(
                 "The active llama-cpp-python vision handler was loaded with a different thinking mode."
             )
+        if getattr(self, "_qwen4", False):
+            try:
+                configure_chat(self.llm, think_mode, reasoning_effort)
+            except (TypeError, ValueError) as error:
+                raise LocalQwenRuntimeError(str(error)) from error
         options: dict[str, Any] = {
             "messages": messages,
             "seed": normalize_llama_seed(seed),
@@ -854,6 +887,12 @@ class LlamaPythonRuntime:
                 "llama-cpp-python response is missing choices[0].message.content."
             ) from error
         content = _finalize_local_content(content, think_mode=think_mode)
+        if getattr(self, "_qwen4", False):
+            try:
+                content = final_answer(content, think_mode=think_mode,
+                    separated=result["choices"][0]["message"].get("reasoning_content") is not None)
+            except ValueError as error:
+                raise LocalQwenRuntimeError(str(error)) from error
         if not content:
             raise LocalQwenRuntimeError(
                 "The local GGUF returned no final answer. Disable thinking or increase max output tokens."
@@ -920,6 +959,10 @@ class LocalQwenManager:
         think_mode: bool = False,
     ) -> LlamaServer | LlamaPythonRuntime:
         specs, warnings = available_runtime_specs()
+        if is_qwen4(model_info_for_path(model)):
+            # The historical bundled server predates Qwen4. Prefer the native
+            # template Python backend for this architecture only.
+            specs = sorted(specs, key=lambda spec: isinstance(spec, RuntimeSpec))
         if not specs:
             # Preserve the existing actionable installation error contract.
             select_runtime_spec()
@@ -930,8 +973,8 @@ class LocalQwenManager:
             else:
                 identity = ("python", spec.version, spec.backend)
             return (
-                model.resolve(),
-                mmproj.resolve() if mmproj else None,
+                asset_identity(model),
+                asset_identity(mmproj) if mmproj else None,
                 int(context_size),
                 bool(think_mode),
                 *identity,

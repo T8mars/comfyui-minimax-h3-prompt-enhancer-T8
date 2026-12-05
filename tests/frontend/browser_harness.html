@@ -811,10 +811,22 @@ try {
     "Qwen Image copied recovery slots remain unique and never auto-restore on reload");
   let queuedQwen = null;
   const oldQueuePrompt = app.queuePrompt;
-  app.queuePrompt = async (...args) => { queuedQwen = args; };
-  await qwenAction("运行 Qwen Image").callback();
-  app.queuePrompt = oldQueuePrompt;
-  check(JSON.stringify(queuedQwen) === JSON.stringify([0, 1, ["871"]]), "Qwen Image run button queues only its own node");
+  const oldQwenGraph = app.graph;
+  const oldQwenAlert = window.alert;
+  let qwenRunError = "";
+  try {
+    app.graph = qwenNode.graph;
+    app.queuePrompt = async (...args) => { queuedQwen = args; };
+    window.alert = text => { qwenRunError = text; };
+    qwenNode.outputs = [{ name: "rewritten_prompt" }];
+    qwenNode.getOutputNodes = () => [{ comfyClass: "T8ShowText", id: 872, mode: 0 }, { comfyClass: "ImageOutput", id: 873, mode: 0 }];
+    await qwenAction("运行 Qwen Image").callback();
+  } finally {
+    app.graph = oldQwenGraph;
+    app.queuePrompt = oldQueuePrompt;
+    window.alert = oldQwenAlert;
+  }
+  check(!qwenRunError && JSON.stringify(queuedQwen) === JSON.stringify([0, 1, ["872"]]), "Qwen Image run button queues its text preview output only: " + qwenRunError);
   const editProfile = qwenNode.widgets.find(w => w.name === "rewrite_profile");
   const editInputMode = qwenNode.widgets.find(w => w.name === "input_mode");
   editInputMode.value = "图像编辑 / Image edit";

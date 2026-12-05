@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import functools
+import hashlib
 import os
 import re
 import struct
@@ -14,6 +15,7 @@ from typing import Any, BinaryIO
 NODE_ROOT = Path(__file__).resolve().parent
 MODEL_CATEGORY = "LLM"
 MODEL_SUBDIRECTORY = Path("LLM")
+PROJECTOR_CATEGORY = "clip_vision"
 LEGACY_QWEN_SUBDIRECTORY = MODEL_SUBDIRECTORY / "Qwen3.8"
 AUTO_MMPROJ = "AUTO（自动匹配）"
 GGUF_SUFFIX = ".gguf"
@@ -44,6 +46,8 @@ class GGUFModelInfo:
     has_chat_template: bool = False
     metadata_readable: bool = False
     metadata_error: str = ""
+    embedding_length: int = 0
+    projection_dim: int = 0
 
     @property
     def is_projector(self) -> bool:
@@ -113,6 +117,18 @@ def _registered_model_roots() -> tuple[Path, ...]:
     return tuple(result)
 
 
+def _registered_projector_roots() -> tuple[Path, ...]:
+    """Reuse ComfyUI's original vision folders, including extra_model_paths."""
+    roots = [(_models_root() / PROJECTOR_CATEGORY).resolve()]
+    try:
+        import folder_paths
+
+        roots.extend(Path(value).resolve() for value in folder_paths.get_folder_paths(PROJECTOR_CATEGORY))
+    except (ImportError, AttributeError, KeyError, TypeError, ValueError):
+        pass
+    return tuple(dict.fromkeys(roots))
+
+
 def _read_exact(handle: BinaryIO, size: int) -> bytes:
     data = handle.read(size)
     if len(data) != size:
@@ -175,6 +191,7 @@ def _metadata_values(path: Path) -> dict[str, Any]:
         "tokenizer.chat_template",
         "clip.projector_type",
         "clip.has_vision_encoder",
+        "clip.vision.projection_dim",
     }
     values: dict[str, Any] = {}
     with path.open("rb") as handle:
@@ -190,7 +207,7 @@ def _metadata_values(path: Path) -> dict[str, Any]:
         for _index in range(kv_count):
             key = _read_string(handle, keep=True)
             value_type = int(_unpack(handle, "<I"))
-            keep = key in wanted or key.endswith(".context_length")
+            keep = key in wanted or key.endswith((".context_length", ".embedding_length"))
             value = _read_value(handle, value_type, keep=keep)
             if keep:
                 values[key] = value
@@ -259,6 +276,8 @@ def _cached_model_info(path_value: str, identifier: str, size: int, mtime_ns: in
             model_type=str(values.get("general.type") or ""),
             name=str(values.get("general.name") or ""),
             context_length=context_length,
+            embedding_length=int(values.get(f"{architecture}.embedding_length") or 0),
+            projection_dim=int(values.get("clip.vision.projection_dim") or 0),
             projector_type=str(values.get("clip.projector_type") or ""),
             has_vision_encoder=bool(values.get("clip.has_vision_encoder", False)),
             has_chat_template=bool(str(values.get("tokenizer.chat_template") or "").strip()),
@@ -290,7 +309,10 @@ def scan_gguf_catalog(*, refresh: bool = False) -> tuple[GGUFModelInfo, ...]:
         if not refresh and _CATALOG_CACHE and now - _CATALOG_CACHE[0] < _CATALOG_TTL_SECONDS:
             return _CATALOG_CACHE[1]
         entries: dict[str, GGUFModelInfo] = {}
-        for root in _registered_model_roots():
+        seen_paths: set[Path] = set()
+        roots = [(root, False) for root in _registered_model_roots()]
+        roots.extend((root, True) for root in _registered_projector_roots())
+        for root, projector_only in roots:
             if not root.is_dir():
                 continue
             try:
@@ -299,19 +321,28 @@ def scan_gguf_catalog(*, refresh: bool = False) -> tuple[GGUFModelInfo, ...]:
                     if not _is_supported_gguf_entry(path):
                         continue
                     resolved = path.resolve()
+                    if resolved in seen_paths:
+                        continue
                     # Keep the user-facing identifier anchored to the lexical
                     # models/LLM path, while allowing the file itself to be a
                     # symlink into a mounted model store.  Path traversal is
                     # still blocked when identifiers are resolved for use.
                     identifier = _identifier_for(path, root)
-                    # The first registered root wins on identifier collisions,
-                    # matching ComfyUI's model folder resolution behavior.
+                    if projector_only:
+                        identifier = f"{PROJECTOR_CATEGORY}/{identifier}"
+                    # Keep historical first-root identifiers, but expose other
+                    # assets too instead of silently hiding a same-name model.
                     if identifier in entries:
-                        continue
+                        namespace = hashlib.sha256(os.path.normcase(str(root)).encode("utf-8")).hexdigest()[:12]
+                        identifier = f"@roots/{namespace}/{identifier}"
                     stat = resolved.stat()
-                    entries[identifier] = _cached_model_info(
+                    info = _cached_model_info(
                         str(resolved), identifier, int(stat.st_size), int(stat.st_mtime_ns)
                     )
+                    if projector_only and not info.is_projector:
+                        continue
+                    entries[identifier] = info
+                    seen_paths.add(resolved)
             except OSError:
                 continue
         catalog = tuple(sorted(entries.values(), key=lambda item: item.identifier.casefold()))
@@ -328,13 +359,21 @@ def _safe_identifier(value: str, *, label: str) -> str:
     if path.is_absolute() or ".." in path.parts or suffix not in {"", GGUF_SUFFIX}:
         raise GGUFMetadataError(
             f"{label} must be a relative GGUF file or verified suffixless GGUF entry "
-            "inside ComfyUI/models/LLM."
+            "inside registered LLM or clip_vision folders."
         )
     return Path(*path.parts).as_posix()
 
 
 def resolve_gguf_path(identifier: str, *, label: str, required: bool = True) -> Path:
     safe = _safe_identifier(identifier, label=label)
+    # Vision/collision identifiers are virtual relative names, never OS paths.
+    if safe.startswith((f"{PROJECTOR_CATEGORY}/", "@roots/")):
+        for item in scan_gguf_catalog():
+            if item.identifier == safe and _is_supported_gguf_entry(Path(item.path)):
+                return Path(item.path)
+        if required:
+            raise GGUFMetadataError(f"Missing {label}: {safe}. Rescan the registered model folders.")
+        return llm_model_directory() / safe
     roots = _registered_model_roots()
     legacy_root = legacy_qwen_model_directory()
     candidates: list[Path] = []
@@ -437,6 +476,8 @@ def _vision_family(*values: str) -> str:
     for value in values:
         normalized = str(value or "").casefold()
         compact = "".join(character for character in normalized if character.isalnum())
+        if "qwen4" in compact:
+            return "qwen4"
         if "gemma4" in compact:
             return "gemma4"
         if "gemma3" in compact:
@@ -448,11 +489,56 @@ def _vision_family(*values: str) -> str:
     return ""
 
 
+# These two distributions share general.name but ship distinct projectors.
+# Use the published asset names, not personal absolute paths or display labels.
+_QWEN4_PROJECTOR_PAIRS = {
+    "qwen4-35b-a3b-uncensored-q4_k_m.gguf": "mmproj-qwen4-35b-a3b-uncensored-bf16.gguf",
+    "qwen4-35b-a3b-uncensored-ad-q4_k_m.gguf": "mmproj-qwen4-35b-a3b-bf16.gguf",
+}
+
+
+def _projector_family(projector: GGUFModelInfo) -> str:
+    # Qwen4 reuses the qwen3vl merger; this is not a Qwen3 language model.
+    if "qwen3vl" in projector.projector_type.casefold():
+        if _vision_family(projector.name, projector.filename) == "qwen4":
+            return "qwen4"
+    return _vision_family(projector.projector_type, projector.name, projector.filename)
+
+
+def _projector_compatible(model: GGUFModelInfo, projector: GGUFModelInfo) -> bool:
+    family = _vision_family(model.architecture, model.name, model.filename)
+    projector_family = _projector_family(projector)
+    if family and projector_family and family != projector_family:
+        return False
+    if model.embedding_length and projector.projection_dim:
+        if model.embedding_length != projector.projection_dim:
+            return False
+    model_scale = _parameter_scale(model.name, model.filename)
+    projector_scale = _parameter_scale(projector.name, projector.filename)
+    return not (model_scale and projector_scale and model_scale != projector_scale)
+
+
 def recommended_projector(model_identifier: str) -> GGUFModelInfo | None:
     model = model_info_for(model_identifier)
     if model is None or model.is_projector:
         return None
     projectors = [item for item in scan_gguf_catalog() if item.is_projector]
+    projectors = [item for item in projectors if _projector_compatible(model, item)]
+    expected = _QWEN4_PROJECTOR_PAIRS.get(model.filename.casefold()) if model.architecture == "qwen4exp" else None
+    if expected:
+        matches = [item for item in projectors if item.filename.casefold() == expected]
+        siblings = [item for item in matches if Path(item.path).parent == Path(model.path).parent]
+        matches = siblings or matches
+        # A missing or ambiguous source pair must never select the other build.
+        return matches[0] if len(matches) == 1 else None
+    if model.architecture.casefold() == "qwen4exp":
+        siblings = [item for item in projectors if Path(item.path).parent == Path(model.path).parent]
+        if len(siblings) == 1:
+            return siblings[0]
+        if len(projectors) > 1:
+            # Renamed Qwen4 derivatives can share identical general.name.
+            # Name similarity alone cannot establish a distribution's source.
+            return None
     if not projectors:
         return None
     model_name = _normalized_name(model.name)
@@ -461,11 +547,7 @@ def recommended_projector(model_identifier: str) -> GGUFModelInfo | None:
     model_family = _vision_family(model.architecture, model.name, model.filename)
     compatible_projectors: list[GGUFModelInfo] = []
     for projector in projectors:
-        projector_family = _vision_family(
-            projector.projector_type,
-            projector.name,
-            projector.filename,
-        )
+        projector_family = _projector_family(projector)
         if model_family and projector_family and model_family != projector_family:
             continue
         projector_scale = _parameter_scale(projector.name, projector.filename)
@@ -491,11 +573,7 @@ def recommended_projector(model_identifier: str) -> GGUFModelInfo | None:
             value += 60 if model_scale == projector_scale else -120
         if model.architecture.casefold() == "qwen35" and "qwen3vl" in projector.projector_type.casefold():
             value += 25
-        projector_family = _vision_family(
-            projector.projector_type,
-            projector.name,
-            projector.filename,
-        )
+        projector_family = _projector_family(projector)
         if model_family and projector_family == model_family:
             value += 80
         if projector.has_vision_encoder:
@@ -510,6 +588,8 @@ def recommended_projector(model_identifier: str) -> GGUFModelInfo | None:
     ranked = sorted(projectors, key=lambda item: (-score(item)[0], score(item)[1]))
     best = ranked[0]
     best_score = score(best)[0]
+    if model.architecture == "qwen4exp" and len(ranked) > 1 and score(ranked[1])[0] == best_score:
+        return None
     if best_score >= 40:
         return best
     if len(projectors) == 1:
@@ -527,13 +607,20 @@ def resolve_projector_path(selection: str, *, model_identifier: str) -> Path:
         if projector is None:
             raise GGUFMetadataError(
                 "No matching vision projector was found. Put the model's mmproj GGUF in "
-                f"{llm_model_directory()} or select it explicitly."
+                f"{llm_model_directory()}, a registered clip_vision folder, or select it explicitly. "
+                "Missing or ambiguous source pairs are not interchangeable."
             )
         return Path(projector.path)
     path = resolve_gguf_path(value, label="local vision projector")
     info = model_info_for(value)
     if info is not None and info.metadata_readable and not info.is_projector:
         raise GGUFMetadataError(f"Selected vision projector is a model GGUF, not an mmproj: {value}")
+    model = model_info_for(model_identifier)
+    if model is not None and info is not None and not _projector_compatible(model, info):
+        raise GGUFMetadataError("Selected model/mmproj architecture, parameter scale or projection dimension conflicts.")
+    expected = _QWEN4_PROJECTOR_PAIRS.get(model.filename.casefold()) if model and model.architecture == "qwen4exp" else None
+    if expected and info and info.filename.casefold() in _QWEN4_PROJECTOR_PAIRS.values() and info.filename.casefold() != expected:
+        raise GGUFMetadataError("Selected Qwen4 mmproj belongs to the other distribution; select this model's source pair.")
     return path
 
 
@@ -550,6 +637,7 @@ def catalog_public_payload(*, refresh: bool = False) -> dict[str, Any]:
         model_payload.append(data)
     return {
         "model_directory": str(llm_model_directory()),
+        "projector_directories": [str(root) for root in _registered_projector_roots()],
         "model_count": len(models),
         "projector_count": len(projectors),
         "models": model_payload,

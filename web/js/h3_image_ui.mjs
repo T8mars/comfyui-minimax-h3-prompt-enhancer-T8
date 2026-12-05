@@ -30,15 +30,15 @@ function graphTree(root) {
     return graphs;
 }
 
-export function ensureWorkflowOwner(node, root) {
+export function ensureWorkflowOwner(node, root, ownerProperty = OWNER_PROPERTY) {
     if (typeof root?.id !== "string" || !root.id || !graphTree(root).has(node.graph)) return;
     const control = widget(node, "recovery_slot");
     if (!control) return;
     node.properties ||= {};
-    if (node.properties[OWNER_PROPERTY] !== root.id) {
+    if (node.properties[ownerProperty] !== root.id) {
         // A copied workflow has a new root UUID. Legacy slots without an owner
         // cannot authenticate their old cached result either: start afresh.
-        node.properties[OWNER_PROPERTY] = root.id;
+        node.properties[ownerProperty] = root.id;
         control.value = newRecoverySlot();
         node.properties[RECOVERY_SLOT_PROPERTY] = control.value;
         node.graph?.change?.();

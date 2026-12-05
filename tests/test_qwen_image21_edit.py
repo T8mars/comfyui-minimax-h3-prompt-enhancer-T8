@@ -326,6 +326,16 @@ class EditExecutionTests(unittest.TestCase):
                 recovery_slot="t8-edit-recovery-regression", rewrite_profile=edit.LEGACY_PROFILE)
         self.assertEqual(tuple(recovered), tuple(original))
 
+    def test_recovery_validates_without_current_prompt_or_reference_and_is_not_cached(self):
+        node = qwen.QwenImage21PromptEnhancer
+        self.assertTrue(node.validate_inputs(prompt="", input_mode=qwen.INPUT_MODE_EDIT,
+                        recovery_action=qwen.RECOVERY_ACTION_RESTORE))
+        with self.assertRaises(qwen.QwenImage21PromptEnhancerError):
+            node.validate_inputs(prompt="", input_mode=qwen.INPUT_MODE_EDIT)
+        stamp = node.fingerprint_inputs(recovery_action=qwen.RECOVERY_ACTION_RESTORE)
+        self.assertNotEqual(stamp, stamp)  # NaN invalidates a cached prior restore.
+        self.assertIs(node.fingerprint_inputs(), False)
+
     def test_status_cannot_break_four_port_return_for_bad_cached_metadata(self):
         values = ("a completed prompt", "1:1", "{}", "[]")
         self.assertEqual(tuple(qwen._output_with_status(values)), values)
@@ -392,6 +402,14 @@ class FrozenClassicCompatibilityTests(unittest.TestCase):
             return next(k.value for k in tree.body[0].value.keywords if k.arg == name)
         self.assertEqual(ast.dump(field(old_schema, "outputs")), ast.dump(field(new_schema, "outputs")))
         old_inputs, new_inputs = field(old_schema, "inputs").elts, field(new_schema, "inputs").elts
+        # Allow only the two reviewed native number fixes: 2048 became 2304
+        # for local token budget; typing 137 became 100 for character limit.
+        for name, old_step in (("local_max_tokens", 1024), ("max_output_chars", 100)):
+            control = next(n for n in old_inputs if n.args and isinstance(n.args[0], ast.Constant)
+                           and n.args[0].value == name)
+            step = next(k for k in control.keywords if k.arg == "step")
+            self.assertEqual(step.value.value, old_step)
+            step.value = ast.Constant(value=1)
         self.assertEqual([ast.dump(n) for n in old_inputs], [ast.dump(n) for n in new_inputs[:-1]])
         old_args = next(n for n in old_class.body if n.name == "execute").args
         new_args = next(n for n in new_class.body if n.name == "execute").args

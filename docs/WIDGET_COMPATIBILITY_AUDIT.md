@@ -580,3 +580,103 @@ contracts, not a RunningHub production deployment or real LLM evaluation.
 
 Do not claim a host-specific fix is production-verified until its exported
 workflow and deployment have been tested on that host.
+
+### 2026-12-05: Qwen4 native canvas queue and shared configuration
+
+- Preserve the 23 canonical saved Qwen values, four STRING outputs, existing
+  sockets and Classic migration. The host's runtime widget order is distinct;
+  verify positional and native named values after a real graph save and reload.
+- Qwen's own Run/Restore targets active T8 Show Text output sinks. It never
+  queues all outputs as a fallback. Add a single prompt preview when needed;
+  existing previews are reused and downstream image outputs are not queued.
+- Shared Config (including reroutes) drives the scan and signup action state.
+  Changed effective provider settings invalidate the last-result badge, without
+  overwriting fallback model values. Native refresh may grow a node to make
+  room, but does not repeatedly resize or shrink a user-sized node.
+- Preserve the exact legal integer for `local_max_tokens` in both Qwen Image
+  and T8 LLM Provider Config. The old 1024 step anchored at the minimum 256
+  silently snapped 2048 to 2304 on the real canvas. Set the native step to 1;
+  defaults, ranges, backend budgeting and the saved widget positions are unchanged.
+
+### Qwen4 second native canvas audit
+
+- A disabled or bypassed Shared Config no longer supplies the effective UI
+  route when the host drops that connection from the execution graph. Active
+  T8 Show Text sinks behind reroutes are reused; muted and image sinks are not
+  queued. Preserve the same 23 saved values and four STRING outputs.
+- Track the native submission by its accepted job and node identity. The node
+  button does not duplicate a pending job. A result arriving after an edit
+  remains stale; changing an upstream STRING is distinct from changing the
+  linked widget's fallback. Cancellation/rejection releases the run guard.
+- Recovery slots belong to the root workflow; copying to a different workflow
+  UUID starts with an empty slot. Restore can read the historical checkpoint
+  when the current prompt/attachment is missing. Do not reuse a cached restore
+  or present it as a fresh inference for the current settings.
+
+### Qwen4 queue cancellation follow-up
+
+- Clearing a pending item need not emit an execution terminal event. On a
+  blocked Run/Restore click, reconcile with the host's running and pending
+  IDs; let the user retry only when the old ID is confirmed absent. A failed
+  status read, a malformed queue, or a still-present job does not release it.
+- Treat an edited fixed seed as a change to the submitted job. Do not mistake
+  the host's automatic next-seed update for edits to the submitted request.
+- Match queued result status to the actual connected inputs of the executing
+  subgraph instance. Follow its parent input and the specific upstream subgraph
+  output, not every node or port in a reused definition. An external prompt edit
+  during inference must leave that result marked Changed; changes to unrelated
+  outputs and unused widget fallbacks must not.
+- Native edits to a connected input after a result completes must also mark
+  that result Changed, without submitting a new job. Recheck after ComfyUI's
+  graph change event or native editor input (some edits do not emit a graph
+  event). Scope to the active workflow and its exact executing node. A
+  different workflow, unrelated branch, or historical restore must not
+  inherit that freshness tracking.
+
+### Qwen Image dynamic sockets and native graph transformations
+
+- Saved `inputs` order is separate from the 23-value `widgets_values` order.
+  Native clipboard paste and subgraph pack/unpack replay links using positional
+  socket indexes; moving a saved Autogrow IMAGE placeholder behind the fixed
+  inputs can drop a linked STRING prompt or attach it to `input_mode`.
+- Before native Qwen `configure`, project known sockets and valid in-schema
+  reference IMAGE sockets into their saved order. Keep declared socket types,
+  append newly declared missing sockets, and leave other node classes and the
+  native Autogrow behavior alone. Do not rewrite links or infer widget offsets
+  from the saved socket names.
+- On a native canvas, copy Qwen with its connected sources; paste Qwen alone
+  both with and without external connections; then pack, reopen and unpack a
+  subgraph. Test multiple IMAGE references. Verify actual `graphToPrompt`
+  prompt/IMAGE source IDs, literal input mode, downstream preview, and stable
+  values. A correctly drawn connection alone does not prove correct routing.
+
+### Qwen Image provider and preview geometry follow-up
+
+- For Qwen provider controls, independently verify both directions of a native
+  subgraph boundary: a packed provider feeding a root Qwen, and an external
+  provider feeding a packed Qwen. Follow known typed nodes and live native
+  boundary slots. Nested widget changes and muted sources must refresh the
+  visible preflight and local scan/signup actions; do not guess a provider
+  when the same definition has multiple possible parent connections.
+- If the direct or shared OpenAI Base URL is linked, do not display a special
+  endpoint profile inferred from the dormant widget value. A known literal
+  endpoint still reports its known profile. This check makes no provider call.
+- Position the automatically connected prompt preview in the first free
+  vertical space next to its node. Ignore distant noncolliding rows and use
+  actual node bounds (including collapse state) when available.
+- Keep every legal integer for `max_output_chars`. Native Vue text entry of
+  137 previously committed 100 because of `step=100`; use `step=1` and verify
+  typed value, saved value, and actual `graphToPrompt` after reopen. The
+  0=automatic default, range, saved position and four output ports stay intact.
+
+### Qwen Image wrapped text preview targets
+
+- Clicking a root Qwen node's Run/Restore should reuse the existing active
+  T8 Show Text for each of its outputs, even if the preview sink is inside a
+  native subgraph. Use its qualified ancestor/instance ID for partial execution,
+  not the wrapper ID or the unqualified inner ID. Only create a default prompt
+  preview when no active prompt sink is reachable.
+- Read native cable and boundary slots without a pre-queue `graphToPrompt`
+  pass (it can serialize or invoke unrelated nodes). Respect muted wrappers,
+  inactive sinks, exact STRING bypass selection, and sibling branches. A live
+  text transform or unrelated diffusion output must not become a preview target.

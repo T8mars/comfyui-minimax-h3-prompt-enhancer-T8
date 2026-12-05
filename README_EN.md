@@ -174,7 +174,7 @@ This project does not currently provide a Seedance 2.5 prompt node. It does not 
 ## Highlights
 
 - Cloud providers can analyze text, images, and complete video inputs for H3 and Seedance 2.0. Music 3 is deliberately text-only.
-- Local GGUF mode recursively discovers compatible models under `ComfyUI/models/LLM`, supports matched visual projectors, and requires no API key.
+- Local GGUF mode recursively discovers models under `ComfyUI/models/LLM`, supports matched GGUF projectors in LLM or the original `models/clip_vision` folders and ComfyUI-registered external roots, and requires no API key. See [Qwen4 pairing and runtime requirements](docs/LOCAL_QWEN4.md).
 - Supports first frame, last frame, first-and-last-frame, multiple reference images, and multiple reference videos.
 - Includes the pinned official MiniMax H3 core prompt-writing Skill and all eight optional official scene Skills.
 - Includes the complete pinned MiniMax Music 3 `music-caption-rewriter` snapshot: 18 family indexes and 1,000 templates with progressive disclosure.

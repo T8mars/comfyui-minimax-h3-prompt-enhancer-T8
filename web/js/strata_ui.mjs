@@ -136,6 +136,7 @@ export function updateStrataVisibility(node) {
     const strata = effectiveStrata(node);
     const config = node.comfyClass === "T8LLMProviderConfig" || node.type === "T8LLMProviderConfig";
     for (const widget of node.widgets || []) {
+        if (widget.t8OwnProviderActionVisibility) continue;
         if (config && widget.name.startsWith("strata_") && !strata) hide(widget);
         if (strata && (widget.name.startsWith("local_") || ["api_key", "credential_alias", "ai_workshop_model", "custom_model", "openai_base_url", "openai_video_urls", "temperature_policy", "extra_parameters_json"].includes(widget.name)
             || /获取.*API Key|扫描本地 GGUF|检查本地 Qwen|本地 GGUF 安装|模型路径：|(?:安装|获取).*Wheel/.test(widget.name))) hide(widget);
