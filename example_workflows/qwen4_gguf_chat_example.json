@@ -1,0 +1,332 @@
+{
+  "id": "ebf207a7-867d-5a54-bb57-7dc593a1597c",
+  "revision": 0,
+  "last_node_id": 4,
+  "last_link_id": 3,
+  "nodes": [
+    {
+      "id": 2,
+      "type": "T8PromptText",
+      "pos": [
+        60,
+        180
+      ],
+      "size": [
+        420,
+        260
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "T8PromptText"
+      },
+      "widgets_values": [
+        "请用中文描写同一个场景的三种镜头：日落时的海边便利店。每条描述简短，分别突出光线、前景和人物动作。"
+      ]
+    },
+    {
+      "id": 1,
+      "type": "Qwen4GGUFChatT8",
+      "pos": [
+        540,
+        122
+      ],
+      "size": [
+        620,
+        580
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image_1",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "image_2",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "image_3",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "image_4",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "video",
+          "shape": 7,
+          "type": "VIDEO",
+          "link": null
+        },
+        {
+          "name": "prompt",
+          "type": "STRING",
+          "widget": {
+            "name": "prompt"
+          },
+          "link": 1
+        },
+        {
+          "name": "local_model",
+          "type": "COMBO",
+          "widget": {
+            "name": "local_model"
+          },
+          "link": null
+        },
+        {
+          "name": "local_mmproj",
+          "type": "COMBO",
+          "widget": {
+            "name": "local_mmproj"
+          },
+          "link": null
+        },
+        {
+          "name": "local_context_size",
+          "type": "INT",
+          "widget": {
+            "name": "local_context_size"
+          },
+          "link": null
+        },
+        {
+          "name": "local_max_tokens",
+          "type": "INT",
+          "widget": {
+            "name": "local_max_tokens"
+          },
+          "link": null
+        },
+        {
+          "name": "local_think_mode",
+          "type": "COMBO",
+          "widget": {
+            "name": "local_think_mode"
+          },
+          "link": null
+        },
+        {
+          "name": "reasoning_effort",
+          "type": "COMBO",
+          "widget": {
+            "name": "reasoning_effort"
+          },
+          "link": null
+        },
+        {
+          "name": "temperature",
+          "type": "FLOAT",
+          "widget": {
+            "name": "temperature"
+          },
+          "link": null
+        },
+        {
+          "name": "seed",
+          "type": "INT",
+          "widget": {
+            "name": "seed"
+          },
+          "link": null
+        },
+        {
+          "name": "local_video_sample_fps",
+          "type": "FLOAT",
+          "widget": {
+            "name": "local_video_sample_fps"
+          },
+          "link": null
+        },
+        {
+          "name": "local_unload_policy",
+          "type": "COMBO",
+          "widget": {
+            "name": "local_unload_policy"
+          },
+          "link": null
+        },
+        {
+          "name": "local_comfy_memory_policy",
+          "type": "COMBO",
+          "widget": {
+            "name": "local_comfy_memory_policy"
+          },
+          "link": null
+        },
+        {
+          "name": "system_prompt",
+          "type": "STRING",
+          "widget": {
+            "name": "system_prompt"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "回答文本",
+          "type": "STRING",
+          "links": [
+            2
+          ]
+        },
+        {
+          "name": "运行报告 JSON",
+          "type": "STRING",
+          "links": [
+            3
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "Qwen4GGUFChatT8"
+      },
+      "widgets_values": [
+        "",
+        "Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf",
+        "AUTO（自动匹配）",
+        16384,
+        2048,
+        "关闭（推荐，速度优先）",
+        "high",
+        0.2,
+        0,
+        2.0,
+        "执行后卸载（推荐）",
+        "AUTO（显存不足时释放）",
+        ""
+      ]
+    },
+    {
+      "id": 3,
+      "type": "T8ShowText",
+      "pos": [
+        1220,
+        135
+      ],
+      "size": [
+        420,
+        300
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "text",
+          "shape": 7,
+          "type": "STRING",
+          "link": 2,
+          "label": "待显示文本"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "links": null
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "T8ShowText"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 4,
+      "type": "T8ShowText",
+      "pos": [
+        1220,
+        493
+      ],
+      "size": [
+        420,
+        300
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "text",
+          "shape": 7,
+          "type": "STRING",
+          "link": 3,
+          "label": "待显示文本"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "links": null
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "T8ShowText"
+      },
+      "widgets_values": []
+    }
+  ],
+  "links": [
+    [
+      1,
+      2,
+      0,
+      1,
+      5,
+      "STRING"
+    ],
+    [
+      2,
+      1,
+      0,
+      3,
+      0,
+      "STRING"
+    ],
+    [
+      3,
+      1,
+      1,
+      4,
+      0,
+      "STRING"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.8,
+      "offset": [
+        80,
+        60
+      ]
+    }
+  },
+  "version": 0.4
+}

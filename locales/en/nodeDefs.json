@@ -233,5 +233,18 @@
     "display_name": "T8 Arrangement Planner",
     "inputs": {"music_idea": {"name": "Music idea (required)"}, "genre": {"name": "Genre"}, "instruments": {"name": "Instruments and vocal"}, "bpm": {"name": "BPM (0=AUTO)"}, "meter": {"name": "Meter"}, "key_scale": {"name": "Key / scale"}, "api_mode": {"name": "LLM provider"}, "api_key": {"name": "LLM API Key"}, "provider_config": {"name": "Shared LLM provider config (optional)"}},
     "outputs": {"0": {"name": "Arrangement plan JSON"}, "1": {"name": "Arrangement summary"}, "2": {"name": "Arrangement report JSON"}}
+  },
+  "Qwen4GGUFChatT8": {
+    "display_name": "Qwen4 GGUF Local Multimodal (T8)",
+    "inputs": {
+      "prompt": {"name": "User prompt"}, "local_model": {"name": "Qwen4 GGUF model"}, "local_mmproj": {"name": "Vision projector"},
+      "image_1": {"name": "Image 1"}, "image_2": {"name": "Image 2"}, "image_3": {"name": "Image 3"}, "image_4": {"name": "Image 4"},
+      "video": {"name": "Video (visual only)"}, "system_prompt": {"name": "System prompt (optional)"},
+      "local_context_size": {"name": "Context tokens"}, "local_max_tokens": {"name": "Generation tokens (including thinking)"},
+      "local_think_mode": {"name": "Thinking"}, "reasoning_effort": {"name": "Reasoning effort"},
+      "temperature": {"name": "Temperature"}, "seed": {"name": "Seed"}, "local_video_sample_fps": {"name": "Video sampling FPS"},
+      "local_unload_policy": {"name": "Model unload policy"}, "local_comfy_memory_policy": {"name": "ComfyUI memory policy"}
+    },
+    "outputs": {"0": {"name": "Answer text"}, "1": {"name": "Run report JSON"}}
   }
 }

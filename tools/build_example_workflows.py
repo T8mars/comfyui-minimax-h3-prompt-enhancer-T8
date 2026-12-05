@@ -301,11 +301,41 @@ def _workflow(name: str, nodes: list[dict[str, Any]], links: list[list[Any]]) ->
     }
 
 
+QWEN4_EXAMPLE = "qwen4_gguf_chat_example"
+QWEN4_NODE = "Qwen4GGUFChatT8"
+QWEN4_WIDGETS = [
+    ("prompt", "STRING"), ("local_model", "COMBO"), ("local_mmproj", "COMBO"),
+    ("local_context_size", "INT"), ("local_max_tokens", "INT"), ("local_think_mode", "COMBO"),
+    ("reasoning_effort", "COMBO"), ("temperature", "FLOAT"), ("seed", "INT"),
+    ("local_video_sample_fps", "FLOAT"), ("local_unload_policy", "COMBO"),
+    ("local_comfy_memory_policy", "COMBO"), ("system_prompt", "STRING"),
+]
+QWEN4_PORTS = [(f"image_{i}", "IMAGE") for i in range(1, 5)] + [("video", "VIDEO")]
+
+
+def _qwen4_workflow() -> dict[str, Any]:
+    # Verified native save order: unvalued media sockets precede the prompt
+    # and the required widgets precede the optional system_prompt widget.
+    inputs = [_socket(name, kind, None) for name, kind in QWEN4_PORTS]
+    for name, kind in QWEN4_WIDGETS:
+        inputs.append({"name": name, "type": kind, "widget": {"name": name}, "link": 1 if name == "prompt" else None})
+    return _workflow(QWEN4_EXAMPLE, [
+        _prompt_text_node(2, [1], [60, 180], text="请用中文描写同一个场景的三种镜头：日落时的海边便利店。每条描述简短，分别突出光线、前景和人物动作。"),
+        _suite_node(1, QWEN4_NODE, [540, 122], inputs=inputs, size=[620, 580],
+                    outputs=[("回答文本", "STRING", [2]), ("运行报告 JSON", "STRING", [3])],
+                    widgets=["", "Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf", LOCAL_MMPROJ, 16384, 2048,
+                             LOCAL_THINK, "high", 0.2, 0, 2.0, LOCAL_UNLOAD, LOCAL_MEMORY, ""]),
+        _show_text_node(3, 2, [1220, 135]),
+        _show_text_node(4, 3, [1220, 493], order=3),
+    ], [[1, 2, 0, 1, len(QWEN4_PORTS), "STRING"], [2, 1, 0, 3, 0, "STRING"], [3, 1, 1, 4, 0, "STRING"]])
+
+
 def _generated_workflows() -> dict[str, dict[str, Any]]:
     h3_prompt = "国风水墨竹林中，白衣剑客踏过浅水，镜头由低机位跟拍转为环绕，剑气掀起墨色涟漪，环境声与衣袂破风声清晰。"
     seedance_prompt = "15秒电影感追逐：雨夜霓虹街区，一名红衣女性穿过人群并跃上驶离的电车，保持人物服装、面部和空间方向一致。"
     music_prompt = "温暖的华语公路流行歌曲，女声由克制主歌走向明亮最终副歌，钢琴与原声吉他为核心，生成原创中文歌词。"
     return {
+        QWEN4_EXAMPLE: _qwen4_workflow(),
         "minimax_h3_prompt_enhancer_example": _workflow(
             "minimax_h3_prompt_enhancer_example",
             [
@@ -774,6 +804,7 @@ def build() -> None:
     EXAMPLES.mkdir(parents=True, exist_ok=True)
     _upgrade_existing()
     thumbnails = {
+        QWEN4_EXAMPLE: ("Qwen4 GGUF - Local Chat", "Text / image / video", "Answer + run report", "Run locally; no API key needed"),
         "minimax_h3_prompt_enhancer_example": ("MiniMax H3 - Cloud", "API Key STRING", "H3 prompt", "Enter your own key; no secret is bundled"),
         "seedance20_prompt_enhancer_example": ("Seedance 2.0 - Cloud", "API Key STRING", "video prompt", "Enter your own key; no secret is bundled"),
         "music3_prompt_lyrics_enhancer_example": ("Music 3 - Cloud", "API Key STRING", "lyrics + caption", "Enter your own key; no secret is bundled"),
@@ -830,8 +861,8 @@ def check() -> None:
         "QwenImage21PromptEnhancerT8": 22,
     }
     workflows = sorted(path for path in EXAMPLES.glob("*.json") if path.stem not in (*directional_stems, *quality_stems, *camera_stems, *hybrid_stems, *strata_stems, *speech_stems, *moss_stems, *authoring_stems, *storyboard_stems, *marker_stems, *visual_stems, *h3_image_stems))
-    if len(workflows) != 20:
-        raise RuntimeError(f"Expected 20 example workflows, found {len(workflows)}")
+    if len(workflows) != 21:
+        raise RuntimeError(f"Expected 21 example workflows, found {len(workflows)}")
     expected_inputs = {
         "MiniMaxH3PromptEnhancerT8": [
             "first_frame", "last_frame", "reference_images.reference_image_0",
@@ -845,6 +876,7 @@ def check() -> None:
         # Text-to-image has no image socket; the edit example exposes the
         # first ordered reference image socket.  Both are native contracts.
         "QwenImage21PromptEnhancerT8": None,
+        QWEN4_NODE: [name for name, _kind in QWEN4_PORTS + QWEN4_WIDGETS],
         "LoadImage": [],
         "YuE2MusicPromptEnhancerT8": ["api_key", "provider_config"],
         "T8LLMProviderConfig": [],
@@ -881,6 +913,8 @@ def check() -> None:
     seen_types: set[str] = set()
     for path in workflows:
         workflow = json.loads(path.read_text(encoding="utf-8"))
+        if path.stem == QWEN4_EXAMPLE and workflow != _qwen4_workflow():
+            raise RuntimeError(f"{path.name}: the dedicated Qwen4 example differs from its native layout")
         nodes = {node["id"]: node for node in workflow.get("nodes", [])}
         for node in nodes.values():
             seen_types.add(node["type"])
@@ -949,7 +983,7 @@ def check() -> None:
         if "sk-" in path.read_text(encoding="utf-8"):
             raise RuntimeError(f"{path.name}: possible API key")
     required = {
-        "YuE2MusicPromptEnhancerT8", "QwenImage21PromptEnhancerT8",
+        "YuE2MusicPromptEnhancerT8", "QwenImage21PromptEnhancerT8", QWEN4_NODE,
         "MiniMaxH3PromptEnhancerT8", "Seedance20PromptEnhancerT8", "MiniMaxMusic3PromptEnhancerT8",
         "T8LLMProviderConfig", "T8PromptInspector", "T8PromptText", "T8ShowText",
         "T8CreativeDirector", "T8CreativeContextAssembler", "T8DirectedRevision",

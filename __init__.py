@@ -5,6 +5,7 @@ from .music3 import MiniMaxMusic3PromptEnhancer
 from .yue2 import YuE2MusicPromptEnhancer
 from .music_planners import T8LyricWriter, T8ArrangementPlanner
 from .qwen_image21 import QwenImage21PromptEnhancer
+from .qwen4_gguf import Qwen4GGUFChat
 from .moss_image import MOSSImagePromptEnhancer
 from .moss_image_routes import register_moss_image_routes
 from .moss_authoring_nodes import MOSSAuthoringDirector, MOSSAuthoringPage
@@ -80,6 +81,7 @@ class T8PromptEnhancerExtension(ComfyExtension):
             T8ColorStyleConfig,
             T8CreatorStyleConfig,
             MiniMaxH3ImagePromptEnhancer,
+            Qwen4GGUFChat,
         ]
 
 
@@ -94,6 +96,7 @@ __all__ = [
     "T8LyricWriter",
     "T8ArrangementPlanner",
     "QwenImage21PromptEnhancer",
+    "Qwen4GGUFChat",
     "MOSSImagePromptEnhancer",
     "MOSSAuthoringDirector",
     "MOSSAuthoringPage",

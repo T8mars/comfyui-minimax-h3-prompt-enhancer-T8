@@ -5,6 +5,14 @@ Semantic Versioning and match the versions published to the Comfy Registry.
 
 ## [Unreleased]
 
+## [1.45.0] - 2026-12-05
+
+- Add `Qwen4GGUFChatT8`, a dedicated offline text and multimodal Qwen4 node.
+  It selects only Qwen4 main weights and returns the raw answer and a run
+  report, without requiring the Qwen Image 2.1 enhancer or a provider config.
+  It accepts optional system and user prompts together as separate messages.
+  Keep all 39 existing node registrations and their saved interfaces intact.
+
 ## [1.44.0] - 2026-12-05
 
 - Discover GGUF projectors in the original `models/clip_vision` directories as

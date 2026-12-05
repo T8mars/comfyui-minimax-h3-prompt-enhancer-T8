@@ -125,6 +125,14 @@ API 模式选 **Strata 本地服务（桥接）**，使用已经启动的 Strata
 
 作词计划可接入 Music 3 / YuE2，编曲计划只投影受控音乐字段，不把外部 Skill 格式或整段自由文本直接注入 Caption。计划采用 `t8-lyric-plan/v1` 与 `t8-arrangement-plan/v1`，连接前会校验版本、大小和凭据泄漏；质量审校仍是文本审校，不代表听感或音频验收。
 
+## 独立 Qwen4 本地多模态节点
+
+要直接用 Qwen4 对话、读图或分析视频画面，请添加 **Qwen4 GGUF 本地多模态（T8）**，而不是 Qwen Image 2.1。它直出回答文本和运行报告，不套图像增强规则；最多接四张图片和一个只采样画面的视频。原有增强节点仍可在各自的「本地 GGUF」渠道或通过共享 `T8 LLM Provider Config` 选用 Qwen4，保持原本的提示词协议。
+
+**系统提示词和用户提示词可以同时输入**：在主界面填「用户提示词」，展开「高级」填可选的「系统提示词」。例如系统提示词填「始终用简体中文，按三点回答」，用户提示词填「比较参考图 1 和参考图 2」。两个输入分别作为 `system` 和 `user` 消息发送，不会拼接；也可以各自连接上游 `STRING`。系统提示词留空时，不附加系统消息。
+
+[Qwen4 安装与全节点兼容范围](docs/LOCAL_QWEN4.md) · [独立节点示例工作流](example_workflows/qwen4_gguf_chat_example.json)
+
 ## 新增：Qwen Image 2.1 图像提示词增强
 
 独立节点 **Qwen Image 2.1 Prompt Enhancer**：支持文生图与 1–10 张有序参考图编辑。文生图沿用冻结 Skill 与英文画面描述规则；选择 **图像编辑** 就自动使用编辑专用规则，旧工作流保存的 Classic 值也能生效，无需再打开隐藏开关。编辑时只改指定部分，其他身份、饰品、产品与构图引用原图保留；中文需求默认中文，指定画内文字不自动翻译。多图以 `<imageN>` 明确来源，自动比例可跟随目标原图的真实宽高比，固定 UI 比例优先。四个输出端口、23 个保存字段及原有渠道保持兼容。节点显示上次编辑结果状态，配置改动后标记尚未重新执行。
@@ -164,6 +172,7 @@ API 模式选 **Strata 本地服务（桥接）**，使用已经启动的 Strata
 | `MiniMax Music 3 Prompt & Lyrics Enhancer (T8)` | 生成 Music 3 歌词与音乐描述 | AUTO、生成歌词、严格保留、局部润色、纯器乐 |
 | `YuE2 音乐提示词与歌词创作（T8）` | 生成 YuE2 风格与歌词 | 原创、保留原词、定向改词、纯器乐、可选 ABC 准备 |
 | `Qwen Image 2.1 Prompt Enhancer` | 生成图像提示词 | 文生图、1–10 图像编辑、比例、透明 RGBA |
+| `Qwen4 GGUF 本地多模态（T8）` | 直接调用本地 Qwen4 | 文本、四图、视频画面采样、回答与运行报告 |
 | `MOSS Image Prompt Enhancer T8` | 生成 MOSS 原生提示词 | Caption / Layout、Fisher、Comic |
 | `MiniMax H3 Image Prompt Enhancer T8` | 生成 H3 图像提示词 | 文生图、1–16 图编辑、比例、软词数与锁文案 |
 
@@ -838,7 +847,7 @@ OpenAI 官方 Chat Completions 明确定义了图片输入，但通用 `video_ur
 
 ### 本地 GGUF（llama.cpp / Qwen，离线推理）
 
-本地渠道是三个现有节点的第 4 个互斥 provider，不会新增或替换节点，也不会改变 H3、Seedance 2.0、Music 3 各自的提示词合同。运行时不需要 API Key、Base URL 或云端模型 ID。节点不再把可用范围锁死为两个文件名：会递归扫描 `ComfyUI/models/LLM`，读取轻量 GGUF 元数据，区分主模型与 mmproj，并为视觉模型推荐同名/同目录投影器。视觉投影器也可放原有 `models/clip_vision`；两类目录均支持 ComfyUI 的外部目录注册。Qwen4 两套来源的配对及运行时要求见 [本地 Qwen4 接入](docs/LOCAL_QWEN4.md)。
+本地渠道保留现有节点各自的接口与提示词合同，不需要 API Key、Base URL 或云端模型 ID。独立 Qwen4 节点是另一个入口，不替换旧工作流的节点。两条入口复用同一个本地运行时：递归扫描 `ComfyUI/models/LLM`，读取 GGUF 元数据以区分主模型与 mmproj；视觉投影器也可放原有 `models/clip_vision`。两类目录均支持 ComfyUI 的外部目录注册。Qwen4 两套来源的配对及运行时要求见 [本地 Qwen4 接入](docs/LOCAL_QWEN4.md)。
 
 云平台可把 `models/LLM` 中的模型做成文件软链接以去重。链接目标可以位于目录外、使用相对地址，也可以只是没有 `.gguf` 后缀的 UUID；链接入口本身也允许是无后缀 UUID。无后缀条目只有在实际内容以 GGUF 魔数开头时才会出现在下拉列表，普通 UUID 文件、目录和失效链接会被忽略。节点保存并显示 `models/LLM` 内的相对条目标识，执行时再解析到真实文件，因此不会要求云平台暴露绝对存储地址。更新后请完整重启 ComfyUI，或点击“检查本地 Qwen 安装 / 扫描 GGUF”刷新目录。
 

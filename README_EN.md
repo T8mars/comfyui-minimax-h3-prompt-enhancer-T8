@@ -125,6 +125,14 @@ Two independent text-only planning nodes are included: **T8 Lyric Writer** retur
 
 A lyric plan can feed Music 3 or YuE2. An arrangement plan is projected only through a small allow-list of music fields; external Skill markup or free-form text is never injected wholesale into a Caption. Plans use `t8-lyric-plan/v1` and `t8-arrangement-plan/v1`, with schema, size, and credential-leak checks before connection. Text review is not an audible-music or audio-render acceptance test.
 
+## Standalone local Qwen4 multimodal node
+
+Use **Qwen4 GGUF Local Multimodal (T8)** for direct local Qwen4 chat, image understanding, or sampled video analysis. It returns answer text and a run report without applying the Qwen Image 2.1 enhancer template. Existing LLM-powered enhancers continue to support Qwen4 via their Local GGUF selector or shared `T8 LLM Provider Config`, with their original contracts intact.
+
+**System and user prompts can be used together.** Set **User prompt** on the node and the optional **System prompt** under **Advanced**. Both accept upstream `STRING` links and are passed as separate `system` and `user` messages. A blank system prompt sends no system message.
+
+[Qwen4 setup and compatibility](docs/LOCAL_QWEN4.md) · [Standalone example workflow](example_workflows/qwen4_gguf_chat_example.json)
+
 ## New: Qwen Image 2.1 prompt enhancement
 
 The independent **Qwen Image 2.1 Prompt Enhancer** supports text-to-image and one to ten ordered reference images. Text-to-image retains the frozen English description contract. Selecting **Image edit** automatically uses edit instructions, including old workflows saved with Classic; no second hidden switch is needed. It clarifies the requested operation, preserves untargeted content by reference, separates descriptive language from exact lettering, and identifies multiple sources with `<imageN>`. Chinese edit briefs normally get Chinese prose; English/other briefs get English. Four outputs, 23 saved fields and existing providers remain compatible. The nonserializable status action shows the last result and marks it stale after configuration changes.
@@ -168,6 +176,7 @@ All five core nodes can use ZhenZhen Affordable AI Shop, ZhenZhen AI Workshop, a
 | `MiniMax Music 3 Prompt & Lyrics Enhancer (T8)` | Prepare Music 3 lyrics and captions | AUTO, new lyrics, preserve, scoped rewrite, instrumental |
 | `YuE2 音乐提示词与歌词创作（T8）` | Prepare native YuE2 style and lyrics | Original lyrics, preserve/restyle, section edits, instrumental, optional ABC preparation |
 | `Qwen Image 2.1 Prompt Enhancer` | Prepare image-generation prompts | Text-to-image, one-to-ten image editing, ratios, transparent RGBA |
+| `Qwen4 GGUF Local Multimodal (T8)` | Direct local Qwen4 inference | Text, four images, sampled video, answer and run report |
 
 This project does not currently provide a Seedance 2.5 prompt node. It does not call video or music generation, polling, preview, or download APIs.
 

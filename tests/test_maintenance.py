@@ -110,7 +110,7 @@ class MaintenanceTests(unittest.TestCase):
             visual_examples = load_tool("t8_visual_examples", "build_visual_style_workflows.py")
             h3_image_examples = load_tool("t8_h3_image_examples", "build_h3_image_workflows.py")
         STEMS = (*directional_examples.STEMS, *quality_examples.STEMS, *camera_examples.generate(), *hybrid_examples.STEMS, *strata_examples.STEMS, *speech_examples.STEMS, *moss_examples.STEMS, *authoring_examples.STEMS, *storyboard_examples.STEMS, *marker_examples.STEMS, *visual_examples.STEMS, *h3_image_examples.STEMS)
-        self.assertEqual(len(workflows), 20 + len(STEMS))
+        self.assertEqual(len(workflows), 21 + len(STEMS))
         extra = [path for path in workflows if path.stem in STEMS]
         self.assertEqual({path.stem for path in extra}, set(STEMS))
         visual_examples.check()
@@ -128,7 +128,7 @@ class MaintenanceTests(unittest.TestCase):
         for stem in marker_examples.STEMS:
             self.assertTrue((ROOT / "example_workflows" / (stem + ".jpg")).is_file())
         workflows = [path for path in workflows if path.stem not in STEMS]
-        self.assertEqual(len(workflows), 20)  # Original workflows plus the two Qwen Image examples retain checks.
+        self.assertEqual(len(workflows), 21)  # The standalone Qwen4 example is additive.
         seen_types = set()
         for workflow in workflows:
             with self.subTest(workflow=workflow.name):
@@ -143,6 +143,7 @@ class MaintenanceTests(unittest.TestCase):
                         "Seedance20PromptEnhancerT8": (35, 26),
                         "MiniMaxMusic3PromptEnhancerT8": (38, 31),
                         "QwenImage21PromptEnhancerT8": (22, 11),
+                        "Qwen4GGUFChatT8": (13, 1),
                     }.get(node["type"])
                     if expected:
                         count, model_index = expected
@@ -159,6 +160,7 @@ class MaintenanceTests(unittest.TestCase):
             "Seedance20PromptEnhancerT8",
             "MiniMaxMusic3PromptEnhancerT8",
             "QwenImage21PromptEnhancerT8",
+            "Qwen4GGUFChatT8",
             "T8LLMProviderConfig",
             "T8PromptInspector",
             "T8PromptText",
@@ -205,6 +207,7 @@ class MaintenanceTests(unittest.TestCase):
             "T8LyricWriter",
             "T8ArrangementPlanner",
             "QwenImage21PromptEnhancerT8",
+            "Qwen4GGUFChatT8",
             "T8LLMProviderConfig",
             "T8PromptInspector",
             "T8PromptText",
