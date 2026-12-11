@@ -246,5 +246,226 @@
       "local_unload_policy": {"name": "Model unload policy"}, "local_comfy_memory_policy": {"name": "ComfyUI memory policy"}
     },
     "outputs": {"0": {"name": "Answer text"}, "1": {"name": "Run report JSON"}}
+  },
+  "HappyWanPromptEnhancerT8": {
+    "display_name": "HappyWan Prompt Enhancer (T8)",
+    "description": "Writes the current HappyWan prompt, settings, bindings and segment plan. Does not submit a video job.",
+    "inputs": {
+      "prompt": {
+        "name": "Creative brief / edit instruction"
+      },
+      "task_type": {
+        "name": "Task"
+      },
+      "target_model": {
+        "name": "Target video model"
+      },
+      "duration_seconds": {
+        "name": "Total seconds (−1: auto; over 45: split)"
+      },
+      "active_part": {
+        "name": "Part to export"
+      },
+      "output_language": {
+        "name": "Prompt language"
+      },
+      "director_profile": {
+        "name": "Directing profile"
+      },
+      "performance_mode": {
+        "name": "Expression / performance mode"
+      },
+      "api_mode": {
+        "name": "Writing provider"
+      },
+      "local_model": {
+        "name": "Local GGUF model"
+      },
+      "local_mmproj": {
+        "name": "Vision projector"
+      },
+      "first_frame": {
+        "name": "First frame"
+      },
+      "last_frame": {
+        "name": "Last frame"
+      },
+      "source_video": {
+        "name": "Source clip for edit / extension"
+      },
+      "reference_images": {
+        "name": "Reference images"
+      },
+      "reference_videos": {
+        "name": "Reference videos"
+      },
+      "reference_audios": {
+        "name": "Reference audio"
+      },
+      "target_channel": {
+        "name": "Downstream format"
+      },
+      "ratio": {
+        "name": "Video aspect ratio"
+      },
+      "resolution": {
+        "name": "Video resolution"
+      },
+      "audio": {
+        "name": "Include an audio track"
+      },
+      "return_last_frame": {
+        "name": "Request last frame downstream"
+      },
+      "video_seed": {
+        "name": "Downstream video seed"
+      },
+      "shot_count": {
+        "name": "Shots per part (0: auto)"
+      },
+      "rewrite_mode": {
+        "name": "Rewrite scope"
+      },
+      "target_chars": {
+        "name": "Target characters per part (0: auto)"
+      },
+      "system_prompt": {
+        "name": "Additional system instructions"
+      },
+      "constraints": {
+        "name": "Hard constraints"
+      },
+      "locked_text": {
+        "name": "Verbatim text to preserve (one per line)"
+      },
+      "reference_context": {
+        "name": "Reference and character notes / creative context"
+      },
+      "media_roles_json": {
+        "name": "Media roles JSON"
+      },
+      "edit_scope": {
+        "name": "Allowed edit domains"
+      },
+      "reference_template": {
+        "name": "Reference template"
+      },
+      "beat_sheet_json": {
+        "name": "Beat sheet (model-neutral JSON)"
+      },
+      "director_skill": {
+        "name": "Scene direction (T8)"
+      },
+      "case_template": {
+        "name": "Case template"
+      },
+      "creation_mode": {
+        "name": "Action continuity"
+      },
+      "quality_mode": {
+        "name": "Quality check / repair"
+      },
+      "include_delivery_plan": {
+        "name": "Editing / spoiler-free cover plan"
+      },
+      "local_skill_path": {
+        "name": "Local short-drama Skill path"
+      },
+      "official_skill_path": {
+        "name": "Official prompt Skill path"
+      },
+      "media_policy": {
+        "name": "Media sent to the writing model"
+      },
+      "allow_cloud_media": {
+        "name": "Allow cloud media upload (original videos can include sound)"
+      },
+      "ai_workshop_model": {
+        "name": "AI Workshop model"
+      },
+      "custom_model": {
+        "name": "Custom writing model"
+      },
+      "openai_base_url": {
+        "name": "OpenAI-compatible base URL"
+      },
+      "api_key": {
+        "name": "Writer API key"
+      },
+      "local_context_size": {
+        "name": "Local context tokens"
+      },
+      "local_max_tokens": {
+        "name": "Local maximum output tokens"
+      },
+      "local_think_mode": {
+        "name": "Local thinking mode"
+      },
+      "local_reasoning_effort": {
+        "name": "Local reasoning effort"
+      },
+      "local_video_sample_fps": {
+        "name": "Video sampling FPS"
+      },
+      "local_unload_policy": {
+        "name": "Local model unload policy"
+      },
+      "local_comfy_memory_policy": {
+        "name": "ComfyUI memory policy"
+      },
+      "seed": {
+        "name": "Writing seed"
+      },
+      "recovery_slot": {
+        "name": "Recovery slot"
+      },
+      "recovery_action": {
+        "name": "Recovery action"
+      },
+      "provider_config": {
+        "name": "Shared writing provider config"
+      },
+      "performance_director_config": {
+        "name": "Performance director config"
+      },
+      "character_performance_bible": {
+        "name": "Character performance bible"
+      },
+      "storyboard_director_config": {
+        "name": "Storyboard director config"
+      },
+      "combat_camera_config": {
+        "name": "Combat camera config"
+      },
+      "color_style_config": {
+        "name": "Color style config"
+      },
+      "creator_style_config": {
+        "name": "Creator style config"
+      },
+      "speech_reference": {
+        "name": "Speech / subtitle evidence"
+      },
+      "visual_marker_config": {
+        "name": "Spatial marker config"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "Current part prompt"
+      },
+      "1": {
+        "name": "Generation settings JSON"
+      },
+      "2": {
+        "name": "Media bindings JSON"
+      },
+      "3": {
+        "name": "Segments JSON"
+      },
+      "4": {
+        "name": "Enhancement report JSON"
+      }
+    }
   }
 }

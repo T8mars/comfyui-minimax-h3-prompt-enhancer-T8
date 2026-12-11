@@ -1,0 +1,1068 @@
+{
+  "id": "b650c59b-0bb6-57f4-b8ab-93cc808382e0",
+  "revision": 0,
+  "last_node_id": 6,
+  "last_link_id": 6,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "T8PromptText",
+      "pos": [
+        40,
+        130
+      ],
+      "size": [
+        420,
+        240
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "T8PromptText"
+      },
+      "inputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "widget": {
+            "name": "text"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "widgets_values": [
+        "参考第一张图中主体的外观。镜头缓慢靠近主体，然后停住。"
+      ],
+      "widgets_values_named": {
+        "text": "参考第一张图中主体的外观。镜头缓慢靠近主体，然后停住。"
+      }
+    },
+    {
+      "id": 2,
+      "type": "HappyWanPromptEnhancerT8",
+      "pos": [
+        550,
+        130
+      ],
+      "size": [
+        625,
+        846
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "HappyWanPromptEnhancerT8",
+        "t8_happywan_widgets_v1": {
+          "duration_seconds": 5,
+          "active_part": 1,
+          "task_type": "reference",
+          "director_profile": "basic",
+          "target_chars": 0,
+          "include_delivery_plan": false,
+          "media_policy": "visual"
+        }
+      },
+      "inputs": [
+        {
+          "name": "prompt",
+          "type": "STRING",
+          "widget": {
+            "name": "prompt"
+          },
+          "link": 1
+        },
+        {
+          "name": "duration_seconds",
+          "type": "INT",
+          "widget": {
+            "name": "duration_seconds"
+          },
+          "link": null
+        },
+        {
+          "name": "active_part",
+          "type": "INT",
+          "widget": {
+            "name": "active_part"
+          },
+          "link": null
+        },
+        {
+          "name": "task_type",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "task_type"
+          },
+          "link": null
+        },
+        {
+          "name": "target_model",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "target_model"
+          },
+          "link": null
+        },
+        {
+          "name": "output_language",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "output_language"
+          },
+          "link": null
+        },
+        {
+          "name": "director_profile",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "director_profile"
+          },
+          "link": null
+        },
+        {
+          "name": "performance_mode",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "performance_mode"
+          },
+          "link": null
+        },
+        {
+          "name": "api_mode",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "api_mode"
+          },
+          "link": null
+        },
+        {
+          "name": "local_model",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "local_model"
+          },
+          "link": null
+        },
+        {
+          "name": "local_mmproj",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "local_mmproj"
+          },
+          "link": null
+        },
+        {
+          "name": "first_frame",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "last_frame",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "source_video",
+          "shape": 7,
+          "type": "VIDEO",
+          "link": null
+        },
+        {
+          "name": "reference_images",
+          "type": "COMFY_AUTOGROW_V3",
+          "link": null
+        },
+        {
+          "name": "reference_images.image1",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 5
+        },
+        {
+          "name": "reference_images.image2",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "reference_videos",
+          "type": "COMFY_AUTOGROW_V3",
+          "link": null
+        },
+        {
+          "name": "reference_videos.video1",
+          "shape": 7,
+          "type": "VIDEO",
+          "link": null
+        },
+        {
+          "name": "reference_audios",
+          "type": "COMFY_AUTOGROW_V3",
+          "link": null
+        },
+        {
+          "name": "reference_audios.audio1",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": null
+        },
+        {
+          "name": "target_channel",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "target_channel"
+          },
+          "link": null
+        },
+        {
+          "name": "ratio",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "ratio"
+          },
+          "link": null
+        },
+        {
+          "name": "resolution",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "resolution"
+          },
+          "link": null
+        },
+        {
+          "name": "audio",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "audio"
+          },
+          "link": null
+        },
+        {
+          "name": "return_last_frame",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "return_last_frame"
+          },
+          "link": null
+        },
+        {
+          "name": "video_seed",
+          "shape": 7,
+          "type": "INT",
+          "widget": {
+            "name": "video_seed"
+          },
+          "link": null
+        },
+        {
+          "name": "shot_count",
+          "shape": 7,
+          "type": "INT",
+          "widget": {
+            "name": "shot_count"
+          },
+          "link": null
+        },
+        {
+          "name": "rewrite_mode",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "rewrite_mode"
+          },
+          "link": null
+        },
+        {
+          "name": "target_chars",
+          "shape": 7,
+          "type": "INT",
+          "widget": {
+            "name": "target_chars"
+          },
+          "link": null
+        },
+        {
+          "name": "system_prompt",
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "system_prompt"
+          },
+          "link": null
+        },
+        {
+          "name": "constraints",
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "constraints"
+          },
+          "link": null
+        },
+        {
+          "name": "locked_text",
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "locked_text"
+          },
+          "link": null
+        },
+        {
+          "name": "reference_context",
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "reference_context"
+          },
+          "link": null
+        },
+        {
+          "name": "media_roles_json",
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "media_roles_json"
+          },
+          "link": null
+        },
+        {
+          "name": "edit_scope",
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "edit_scope"
+          },
+          "link": null
+        },
+        {
+          "name": "reference_template",
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "reference_template"
+          },
+          "link": null
+        },
+        {
+          "name": "beat_sheet_json",
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "beat_sheet_json"
+          },
+          "link": null
+        },
+        {
+          "name": "director_skill",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "director_skill"
+          },
+          "link": null
+        },
+        {
+          "name": "case_template",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "case_template"
+          },
+          "link": null
+        },
+        {
+          "name": "creation_mode",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "creation_mode"
+          },
+          "link": null
+        },
+        {
+          "name": "quality_mode",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "quality_mode"
+          },
+          "link": null
+        },
+        {
+          "name": "include_delivery_plan",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "include_delivery_plan"
+          },
+          "link": null
+        },
+        {
+          "name": "local_skill_path",
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "local_skill_path"
+          },
+          "link": null
+        },
+        {
+          "name": "official_skill_path",
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "official_skill_path"
+          },
+          "link": null
+        },
+        {
+          "name": "media_policy",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "media_policy"
+          },
+          "link": null
+        },
+        {
+          "name": "allow_cloud_media",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "allow_cloud_media"
+          },
+          "link": null
+        },
+        {
+          "name": "ai_workshop_model",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "ai_workshop_model"
+          },
+          "link": null
+        },
+        {
+          "name": "custom_model",
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "custom_model"
+          },
+          "link": null
+        },
+        {
+          "name": "openai_base_url",
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "openai_base_url"
+          },
+          "link": null
+        },
+        {
+          "name": "api_key",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        },
+        {
+          "name": "local_context_size",
+          "shape": 7,
+          "type": "INT",
+          "widget": {
+            "name": "local_context_size"
+          },
+          "link": null
+        },
+        {
+          "name": "local_max_tokens",
+          "shape": 7,
+          "type": "INT",
+          "widget": {
+            "name": "local_max_tokens"
+          },
+          "link": null
+        },
+        {
+          "name": "local_think_mode",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "local_think_mode"
+          },
+          "link": null
+        },
+        {
+          "name": "local_reasoning_effort",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "local_reasoning_effort"
+          },
+          "link": null
+        },
+        {
+          "name": "local_video_sample_fps",
+          "shape": 7,
+          "type": "FLOAT",
+          "widget": {
+            "name": "local_video_sample_fps"
+          },
+          "link": null
+        },
+        {
+          "name": "local_unload_policy",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "local_unload_policy"
+          },
+          "link": null
+        },
+        {
+          "name": "local_comfy_memory_policy",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "local_comfy_memory_policy"
+          },
+          "link": null
+        },
+        {
+          "name": "seed",
+          "shape": 7,
+          "type": "INT",
+          "widget": {
+            "name": "seed"
+          },
+          "link": null
+        },
+        {
+          "name": "recovery_slot",
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "recovery_slot"
+          },
+          "link": null
+        },
+        {
+          "name": "recovery_action",
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "recovery_action"
+          },
+          "link": null
+        },
+        {
+          "name": "provider_config",
+          "shape": 7,
+          "type": "T8_LLM_PROVIDER_CONFIG",
+          "link": null
+        },
+        {
+          "name": "performance_director_config",
+          "shape": 7,
+          "type": "T8_PERFORMANCE_DIRECTOR_CONFIG",
+          "link": null
+        },
+        {
+          "name": "character_performance_bible",
+          "shape": 7,
+          "type": "T8_CHARACTER_PERFORMANCE_BIBLE",
+          "link": null
+        },
+        {
+          "name": "storyboard_director_config",
+          "shape": 7,
+          "type": "T8_STORYBOARD_DIRECTOR_CONFIG",
+          "link": null
+        },
+        {
+          "name": "combat_camera_config",
+          "shape": 7,
+          "type": "T8_COMBAT_CAMERA_CONFIG",
+          "link": null
+        },
+        {
+          "name": "color_style_config",
+          "shape": 7,
+          "type": "T8_COLOR_STYLE_CONFIG",
+          "link": null
+        },
+        {
+          "name": "creator_style_config",
+          "shape": 7,
+          "type": "T8_CREATOR_STYLE_CONFIG",
+          "link": null
+        },
+        {
+          "name": "speech_reference",
+          "shape": 7,
+          "type": "T8_SPEECH_REFERENCE",
+          "link": null
+        },
+        {
+          "name": "visual_marker_config",
+          "shape": 7,
+          "type": "T8_H3_VISUAL_MARKER_CONFIG",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "enhanced_prompt",
+          "type": "STRING",
+          "links": [
+            2,
+            3
+          ]
+        },
+        {
+          "name": "generation_settings_json",
+          "type": "STRING",
+          "links": null
+        },
+        {
+          "name": "media_bindings_json",
+          "type": "STRING",
+          "links": null
+        },
+        {
+          "name": "segments_json",
+          "type": "STRING",
+          "links": null
+        },
+        {
+          "name": "enhancement_report_json",
+          "type": "STRING",
+          "links": null
+        }
+      ],
+      "widgets_values": [],
+      "widgets_values_named": {
+        "duration_seconds": 5,
+        "active_part": 1,
+        "task_type": "reference",
+        "director_profile": "basic",
+        "target_chars": 0,
+        "include_delivery_plan": false,
+        "media_policy": "visual"
+      }
+    },
+    {
+      "id": 3,
+      "type": "T8ShowText",
+      "pos": [
+        1270,
+        100
+      ],
+      "size": [
+        480,
+        230
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "T8ShowText"
+      },
+      "inputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "links": null
+        }
+      ],
+      "widgets_values": [],
+      "widgets_values_named": {}
+    },
+    {
+      "id": 4,
+      "type": "HappyWanReferenceToVideoApi",
+      "pos": [
+        1270,
+        435
+      ],
+      "size": [
+        490,
+        650
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 2,
+      "properties": {
+        "Node name for S&R": "HappyWanReferenceToVideoApi"
+      },
+      "inputs": [
+        {
+          "name": "model.reference_images",
+          "type": "COMFY_AUTOGROW_V3",
+          "link": null
+        },
+        {
+          "name": "model.reference_images.image1",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 6
+        },
+        {
+          "name": "model.reference_images.image2",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "model.reference_videos",
+          "type": "COMFY_AUTOGROW_V3",
+          "link": null
+        },
+        {
+          "name": "model.reference_videos.video1",
+          "shape": 7,
+          "type": "VIDEO",
+          "link": null
+        },
+        {
+          "name": "model.reference_audios",
+          "type": "COMFY_AUTOGROW_V3",
+          "link": null
+        },
+        {
+          "name": "model.reference_audios.audio1",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": null
+        },
+        {
+          "name": "model.prompt",
+          "type": "STRING",
+          "widget": {
+            "name": "model.prompt"
+          },
+          "link": 3
+        },
+        {
+          "name": "model.resolution",
+          "type": "COMBO",
+          "widget": {
+            "name": "model.resolution"
+          },
+          "link": null
+        },
+        {
+          "name": "model.ratio",
+          "type": "COMBO",
+          "widget": {
+            "name": "model.ratio"
+          },
+          "link": null
+        },
+        {
+          "name": "model.duration",
+          "type": "COMBO",
+          "widget": {
+            "name": "model.duration"
+          },
+          "link": null
+        },
+        {
+          "name": "model.audio",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "model.audio"
+          },
+          "link": null
+        },
+        {
+          "name": "model.seed",
+          "type": "INT",
+          "widget": {
+            "name": "model.seed"
+          },
+          "link": null
+        },
+        {
+          "name": "model.watermark",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "model.watermark"
+          },
+          "link": null
+        },
+        {
+          "name": "model",
+          "type": "COMFY_DYNAMICCOMBO_V3",
+          "widget": {
+            "name": "model"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "VIDEO",
+          "type": "VIDEO",
+          "links": [
+            4
+          ]
+        },
+        {
+          "name": "last_frame",
+          "type": "IMAGE",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "happywan",
+        "",
+        "720P",
+        "adaptive",
+        "5",
+        true,
+        42,
+        "randomize",
+        false
+      ],
+      "widgets_values_named": {
+        "model": "happywan",
+        "model.prompt": "",
+        "model.resolution": "720P",
+        "model.ratio": "adaptive",
+        "model.duration": "5",
+        "model.audio": true,
+        "model.seed": 42,
+        "control_after_generate": "randomize",
+        "model.watermark": false
+      },
+      "color": "#432",
+      "bgcolor": "#653"
+    },
+    {
+      "id": 5,
+      "type": "SaveVideo",
+      "pos": [
+        1880,
+        440
+      ],
+      "size": [
+        380,
+        225
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 2,
+      "properties": {},
+      "inputs": [
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "link": 4
+        },
+        {
+          "name": "filename_prefix",
+          "type": "STRING",
+          "widget": {
+            "name": "filename_prefix"
+          },
+          "link": null
+        },
+        {
+          "name": "format.codec",
+          "type": "COMFY_DYNAMICCOMBO_V3",
+          "widget": {
+            "name": "format.codec"
+          },
+          "link": null
+        },
+        {
+          "name": "format",
+          "type": "COMFY_DYNAMICCOMBO_V3",
+          "widget": {
+            "name": "format"
+          },
+          "link": null
+        },
+        {
+          "name": "codec",
+          "shape": 7,
+          "type": "COMFY_DYNAMICCOMBO_V3",
+          "widget": {
+            "name": "codec"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "video/ComfyUI",
+        "auto",
+        "auto",
+        "auto"
+      ],
+      "widgets_values_named": {
+        "filename_prefix": "video/ComfyUI",
+        "format": "auto",
+        "format.codec": "auto",
+        "codec": "auto"
+      }
+    },
+    {
+      "id": 6,
+      "type": "LoadImage",
+      "pos": [
+        40,
+        480
+      ],
+      "size": [
+        400,
+        420
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "inputs": [
+        {
+          "name": "image",
+          "type": "COMBO",
+          "widget": {
+            "name": "image"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            5,
+            6
+          ]
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "example.png",
+        "image"
+      ],
+      "widgets_values_named": {
+        "image": "example.png",
+        "upload": "image"
+      },
+      "title": "选择自己的参考图片 / Choose an image"
+    }
+  ],
+  "links": [
+    [
+      2,
+      2,
+      0,
+      3,
+      0,
+      "STRING"
+    ],
+    [
+      4,
+      4,
+      0,
+      5,
+      0,
+      "VIDEO"
+    ],
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "STRING"
+    ],
+    [
+      5,
+      6,
+      0,
+      2,
+      15,
+      "IMAGE"
+    ],
+    [
+      6,
+      6,
+      0,
+      4,
+      1,
+      "IMAGE"
+    ],
+    [
+      3,
+      2,
+      0,
+      4,
+      7,
+      "STRING"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.66,
+      "offset": [
+        65,
+        36
+      ]
+    }
+  },
+  "version": 0.4
+}

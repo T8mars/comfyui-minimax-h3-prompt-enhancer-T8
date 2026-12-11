@@ -9,6 +9,14 @@ from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
+HAPPYWAN_EXAMPLES = {
+    "text": ("text", "HappyWanReferenceToVideoApi"),
+    "image": ("first", "HappyWanImageToVideoApi"),
+    "reference": ("reference", "HappyWanReferenceToVideoApi"),
+    "edit": ("edit", "HappyWanVideoEditApi"),
+    "extend": ("extend_forward", "HappyWanVideoExtendApi"),
+    "drama85": ("text", None),
+}
 
 
 def load_tool(name: str, filename: str):
@@ -110,7 +118,9 @@ class MaintenanceTests(unittest.TestCase):
             visual_examples = load_tool("t8_visual_examples", "build_visual_style_workflows.py")
             h3_image_examples = load_tool("t8_h3_image_examples", "build_h3_image_workflows.py")
         STEMS = (*directional_examples.STEMS, *quality_examples.STEMS, *camera_examples.generate(), *hybrid_examples.STEMS, *strata_examples.STEMS, *speech_examples.STEMS, *moss_examples.STEMS, *authoring_examples.STEMS, *storyboard_examples.STEMS, *marker_examples.STEMS, *visual_examples.STEMS, *h3_image_examples.STEMS)
-        self.assertEqual(len(workflows), 21 + len(STEMS))
+        happywan = {f"happywan_{name}_example" for name in HAPPYWAN_EXAMPLES}
+        self.assertEqual(len(workflows), 21 + len(STEMS) + len(happywan))
+        workflows = [p for p in workflows if p.stem not in happywan]
         extra = [path for path in workflows if path.stem in STEMS]
         self.assertEqual({path.stem for path in extra}, set(STEMS))
         visual_examples.check()
@@ -184,6 +194,47 @@ class MaintenanceTests(unittest.TestCase):
         }.issubset(seen_types))
         self.assertFalse({"CR Prompt Text", "easy showAnything"}.intersection(seen_types))
 
+    def test_happywan_native_examples_connect_to_expected_consumer_and_have_thumbnails(self):
+        from PIL import Image
+        folder = ROOT / "example_workflows"
+        self.assertEqual({p.stem for p in folder.glob("happywan*.json")},
+                         {f"happywan_{key}_example" for key in HAPPYWAN_EXAMPLES})
+        for key, (mode, downstream_type) in HAPPYWAN_EXAMPLES.items():
+            with self.subTest(key=key):
+                path = folder / f"happywan_{key}_example.json"
+                with Image.open(path.with_suffix(".jpg")) as thumb:
+                    self.assertEqual(thumb.format, "JPEG")
+                    thumb.verify()
+                text = path.read_text(encoding="utf-8")
+                self.assertNotRegex(text, r"(?<![A-Za-z0-9])(?:sk-|ghp_|hf_)[A-Za-z0-9_-]{16,}")
+                workflow = json.loads(text)
+                nodes = workflow["nodes"]
+                enhancer, = [n for n in nodes if n["type"] == "HappyWanPromptEnhancerT8"]
+                values = enhancer["properties"]["t8_happywan_widgets_v1"]
+                self.assertEqual(values["task_type"], mode)
+                self.assertFalse(set(values) & {"api_key","recovery_slot","local_skill_path","official_skill_path"})
+                self.assertEqual(values, enhancer["widgets_values_named"])
+                links = {edge[0]:edge for edge in workflow["links"]}
+                providers = [n for n in nodes if n["type"].startswith("HappyWan") and n["id"] != enhancer["id"]]
+                def source(node, socket):
+                    pin, = [p for p in node["inputs"] if p["name"] == socket]
+                    return links[pin["link"]][1:3]
+                brief, = [n for n in nodes if n["type"] == "T8PromptText"]
+                self.assertEqual(source(enhancer, "prompt"), [brief["id"], 0])
+                if downstream_type:
+                    target, = providers
+                    self.assertEqual(target["type"], downstream_type)
+                    self.assertEqual(source(target, "model.prompt"), [enhancer["id"], 0])
+                    if key in {"edit","extend","image","reference"}:
+                        here, there = {"edit":("source_video","model.video"), "extend":("source_video","model.video"),
+                                       "image":("first_frame","model.first_frame"),
+                                       "reference":("reference_images.image1","model.reference_images.image1")}[key]
+                        self.assertEqual(source(enhancer, here), source(target, there))
+                else:
+                    self.assertFalse(providers)
+                    self.assertEqual(values["duration_seconds"],85)
+                    self.assertEqual(values["director_profile"],"local_drama")
+
     def test_relay_help_workflow_downloads_are_static_and_match_sources(self):
         pairs = (
             (ROOT / "example_workflows" / "h3_prompt_relay_example.json",
@@ -201,6 +252,7 @@ class MaintenanceTests(unittest.TestCase):
 
     def test_locales_and_node_docs_cover_all_v3_nodes(self):
         node_ids = {
+            "HappyWanPromptEnhancerT8",
             "MiniMaxH3PromptEnhancerT8",
             "Seedance20PromptEnhancerT8",
             "MiniMaxMusic3PromptEnhancerT8",

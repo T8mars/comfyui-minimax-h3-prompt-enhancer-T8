@@ -841,6 +841,7 @@ def check() -> None:
     from build_marker_workflows import STEMS as marker_stems, check as check_marker
     from build_visual_style_workflows import STEMS as visual_stems, check as check_visual
     from build_h3_image_workflows import STEMS as h3_image_stems, check as check_h3_image
+    from happywan_canvas import CASES as happywan_cases
 
     check_directional()
     check_quality()
@@ -860,7 +861,17 @@ def check() -> None:
         "MiniMaxMusic3PromptEnhancerT8": 38,
         "QwenImage21PromptEnhancerT8": 22,
     }
-    workflows = sorted(path for path in EXAMPLES.glob("*.json") if path.stem not in (*directional_stems, *quality_stems, *camera_stems, *hybrid_stems, *strata_stems, *speech_stems, *moss_stems, *authoring_stems, *storyboard_stems, *marker_stems, *visual_stems, *h3_image_stems))
+    happywan_stems = {f"happywan_{case}_example" for case in happywan_cases}
+    if {p.stem for p in EXAMPLES.glob("happywan*.json")} != happywan_stems:
+        raise RuntimeError("HappyWan native example set is missing or unexpected")
+    for stem in sorted(happywan_stems):
+        graph = json.loads((EXAMPLES / (stem + ".json")).read_text(encoding="utf-8"))
+        enhancers = [n for n in graph["nodes"] if n["type"] == "HappyWanPromptEnhancerT8"]
+        if len(enhancers) != 1 or not (EXAMPLES / (stem + ".jpg")).is_file():
+            raise RuntimeError(f"Invalid native HappyWan example: {stem}")
+        if any(n["mode"] != 2 for n in graph["nodes"] if n["type"].endswith("Api") or n["type"] == "SaveVideo"):
+            raise RuntimeError(f"Unexpected enabled video execution in {stem}")
+    workflows = sorted(path for path in EXAMPLES.glob("*.json") if path.stem not in (*directional_stems, *quality_stems, *camera_stems, *hybrid_stems, *strata_stems, *speech_stems, *moss_stems, *authoring_stems, *storyboard_stems, *marker_stems, *visual_stems, *h3_image_stems, *happywan_stems))
     if len(workflows) != 21:
         raise RuntimeError(f"Expected 21 example workflows, found {len(workflows)}")
     expected_inputs = {

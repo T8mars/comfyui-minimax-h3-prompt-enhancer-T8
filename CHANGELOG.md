@@ -5,6 +5,11 @@ Semantic Versioning and match the versions published to the Comfy Registry.
 
 ## [Unreleased]
 
+## [1.46.0] - 2026-12-12
+
+- Add `HappyWanPromptEnhancerT8`, a prompt-only HappyWan node for text, references, keyframes, targeted edits and single-source extension. It returns one selected prompt plus settings, bindings, independent segments and a diagnostic report.
+- Add optional local short-drama direction, writing-provider configuration, reference-aware checks, and canvas examples with the downstream video branches disabled. Running the enhancer does not submit a HappyWan video job.
+
 ## [1.45.0] - 2026-12-05
 
 - Add `Qwen4GGUFChatT8`, a dedicated offline text and multimodal Qwen4 node.

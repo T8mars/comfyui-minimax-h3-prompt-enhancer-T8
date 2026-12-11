@@ -81,7 +81,7 @@ class VisualStyleTests(unittest.TestCase):
         package = importlib.import_module(h3.__package__)
         extension = asyncio.run(package.comfy_entrypoint())
         classes = asyncio.run(extension.get_node_list())
-        self.assertEqual(len(classes), 40)
+        self.assertEqual(len(classes), 41)
         self.assertEqual([v.define_schema().node_id for v in classes[36:38]], ['T8ColorStyleConfig', 'T8CreatorStyleConfig'])
         self.assertEqual(classes[38].define_schema().node_id, 'MiniMaxH3ImagePromptEnhancerT8')
 

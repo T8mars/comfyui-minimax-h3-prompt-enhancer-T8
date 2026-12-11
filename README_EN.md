@@ -125,6 +125,14 @@ Two independent text-only planning nodes are included: **T8 Lyric Writer** retur
 
 A lyric plan can feed Music 3 or YuE2. An arrangement plan is projected only through a small allow-list of music fields; external Skill markup or free-form text is never injected wholesale into a Caption. Plans use `t8-lyric-plan/v1` and `t8-arrangement-plan/v1`, with schema, size, and credential-leak checks before connection. Text review is not an audible-music or audio-render acceptance test.
 
+## HappyWan Prompt Enhancer (1.46.0)
+
+Search the canvas for **HappyWan Prompt Enhancer (T8)**. Enter a brief, connect the first output to **T8 Show Text**, then click **Enhance only**. This writes the prompt without submitting a HappyWan video job. The default writer is local GGUF; choosing a cloud LLM may incur **text-generation** charges.
+
+For an edit, connect the source clip, select `edit`, and specify the change and what must stay: “From 3–5 s, change the blue cup to white. Keep the framing, dialogue and ambience.” For a longer story, enter the total duration and select the part to export. When ready to render, connect **Current part prompt** to the official node’s **prompt**, wire the same media separately, and set the parameters there. The other four outputs are JSON for inspection, not video prompts.
+
+[Setup and wiring guide](docs/HAPPYWAN.md) · [Text example](example_workflows/happywan_text_example.json) · [Edit example](example_workflows/happywan_edit_example.json) · [85-second two-part example](example_workflows/happywan_drama85_example.json)
+
 ## Standalone local Qwen4 multimodal node
 
 Use **Qwen4 GGUF Local Multimodal (T8)** for direct local Qwen4 chat, image understanding, or sampled video analysis. It returns answer text and a run report without applying the Qwen Image 2.1 enhancer template. Existing LLM-powered enhancers continue to support Qwen4 via their Local GGUF selector or shared `T8 LLM Provider Config`, with their original contracts intact.

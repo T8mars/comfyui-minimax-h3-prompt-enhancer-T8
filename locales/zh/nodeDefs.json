@@ -246,5 +246,226 @@
       "local_unload_policy": {"name": "本地模型卸载策略"}, "local_comfy_memory_policy": {"name": "ComfyUI 显存策略"}
     },
     "outputs": {"0": {"name": "回答文本"}, "1": {"name": "运行报告 JSON"}}
+  },
+  "HappyWanPromptEnhancerT8": {
+    "display_name": "HappyWan 提示词增强器（T8）",
+    "description": "为 HappyWan 编写当前段提示词并给出设置、素材绑定和分段建议，不提交视频生成任务。",
+    "inputs": {
+      "prompt": {
+        "name": "创意 / 编辑指令"
+      },
+      "task_type": {
+        "name": "任务类型"
+      },
+      "target_model": {
+        "name": "下游视频模型"
+      },
+      "duration_seconds": {
+        "name": "总时长（秒；-1 自动，超 45 秒分段）"
+      },
+      "active_part": {
+        "name": "输出第几段"
+      },
+      "output_language": {
+        "name": "正文语言"
+      },
+      "director_profile": {
+        "name": "导演方案"
+      },
+      "performance_mode": {
+        "name": "表情 / 表演模式"
+      },
+      "api_mode": {
+        "name": "写词渠道"
+      },
+      "local_model": {
+        "name": "本地 GGUF 主模型"
+      },
+      "local_mmproj": {
+        "name": "视觉投影器"
+      },
+      "first_frame": {
+        "name": "首帧"
+      },
+      "last_frame": {
+        "name": "尾帧"
+      },
+      "source_video": {
+        "name": "编辑 / 延长源片"
+      },
+      "reference_images": {
+        "name": "参考图片"
+      },
+      "reference_videos": {
+        "name": "参考视频"
+      },
+      "reference_audios": {
+        "name": "参考音频"
+      },
+      "target_channel": {
+        "name": "下游目标格式"
+      },
+      "ratio": {
+        "name": "成片画幅"
+      },
+      "resolution": {
+        "name": "成片分辨率"
+      },
+      "audio": {
+        "name": "成片包含音轨"
+      },
+      "return_last_frame": {
+        "name": "建议返回尾帧"
+      },
+      "video_seed": {
+        "name": "下游视频种子"
+      },
+      "shot_count": {
+        "name": "每段镜数（0 自动）"
+      },
+      "rewrite_mode": {
+        "name": "改写力度"
+      },
+      "target_chars": {
+        "name": "每段目标字符数（0 自动）"
+      },
+      "system_prompt": {
+        "name": "系统补充要求"
+      },
+      "constraints": {
+        "name": "硬约束"
+      },
+      "locked_text": {
+        "name": "逐行锁定的原文"
+      },
+      "reference_context": {
+        "name": "素材与角色说明 / 创作上下文"
+      },
+      "media_roles_json": {
+        "name": "素材用途 JSON"
+      },
+      "edit_scope": {
+        "name": "授权修改的领域"
+      },
+      "reference_template": {
+        "name": "参考模板"
+      },
+      "beat_sheet_json": {
+        "name": "节拍表（中性 JSON）"
+      },
+      "director_skill": {
+        "name": "定向创作（T8）"
+      },
+      "case_template": {
+        "name": "案例机制"
+      },
+      "creation_mode": {
+        "name": "动作因果编排"
+      },
+      "quality_mode": {
+        "name": "质量检查 / 修复"
+      },
+      "include_delivery_plan": {
+        "name": "剪辑 / 零剧透封面方案"
+      },
+      "local_skill_path": {
+        "name": "本地短剧导演包路径"
+      },
+      "official_skill_path": {
+        "name": "官方提示词 Skill 路径"
+      },
+      "media_policy": {
+        "name": "写词模型的素材读取方式"
+      },
+      "allow_cloud_media": {
+        "name": "允许向云端写词模型发送素材（原视频可能包含原声）"
+      },
+      "ai_workshop_model": {
+        "name": "AI 工坊模型"
+      },
+      "custom_model": {
+        "name": "自定义写词模型"
+      },
+      "openai_base_url": {
+        "name": "OpenAI 兼容服务地址"
+      },
+      "api_key": {
+        "name": "写词服务 API Key"
+      },
+      "local_context_size": {
+        "name": "本地上下文 Token"
+      },
+      "local_max_tokens": {
+        "name": "本地最大输出 Token"
+      },
+      "local_think_mode": {
+        "name": "本地思考模式"
+      },
+      "local_reasoning_effort": {
+        "name": "本地推理强度"
+      },
+      "local_video_sample_fps": {
+        "name": "视频采样 FPS"
+      },
+      "local_unload_policy": {
+        "name": "本地模型卸载策略"
+      },
+      "local_comfy_memory_policy": {
+        "name": "ComfyUI 显存策略"
+      },
+      "seed": {
+        "name": "写词种子"
+      },
+      "recovery_slot": {
+        "name": "恢复槽"
+      },
+      "recovery_action": {
+        "name": "恢复操作"
+      },
+      "provider_config": {
+        "name": "共享写词渠道配置"
+      },
+      "performance_director_config": {
+        "name": "表演导演配置"
+      },
+      "character_performance_bible": {
+        "name": "角色表演圣经"
+      },
+      "storyboard_director_config": {
+        "name": "分镜强化配置"
+      },
+      "combat_camera_config": {
+        "name": "战斗运镜配置"
+      },
+      "color_style_config": {
+        "name": "色彩风格配置"
+      },
+      "creator_style_config": {
+        "name": "创作者风格配置"
+      },
+      "speech_reference": {
+        "name": "语音 / 字幕证据"
+      },
+      "visual_marker_config": {
+        "name": "空间标记配置"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "当前段提示词"
+      },
+      "1": {
+        "name": "当前段生成设置 JSON"
+      },
+      "2": {
+        "name": "素材绑定 JSON"
+      },
+      "3": {
+        "name": "分段方案 JSON"
+      },
+      "4": {
+        "name": "增强与检查报告 JSON"
+      }
+    }
   }
 }

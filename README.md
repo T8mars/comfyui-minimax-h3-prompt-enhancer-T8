@@ -125,6 +125,14 @@ API 模式选 **Strata 本地服务（桥接）**，使用已经启动的 Strata
 
 作词计划可接入 Music 3 / YuE2，编曲计划只投影受控音乐字段，不把外部 Skill 格式或整段自由文本直接注入 Caption。计划采用 `t8-lyric-plan/v1` 与 `t8-arrangement-plan/v1`，连接前会校验版本、大小和凭据泄漏；质量审校仍是文本审校，不代表听感或音频验收。
 
+## HappyWan 提示词增强器 (1.46.0)
+
+在画布搜索 **HappyWan 提示词增强器（T8）**。输入创意或编辑指令，把第一个输出 **当前段提示词** 接到 **T8 显示文本**，点节点上的「只运行提示词增强」。这一步不提交 HappyWan 视频任务；默认用本地 GGUF 写词，改选云端 LLM 则可能产生写词费用。
+
+要做局部编辑，把原视频接到「编辑 / 延长源片」，选 `edit`，写清「第 3–5 秒把蓝杯改成白杯，保留机位、对白和环境音」。要做多段短剧，选择本地导演包，填写总时长，再选输出第几段。准备好生成视频时，才将首输出接到官方节点的 **prompt**，另行接好素材并核对设置；后四个 JSON 都不是视频正文。
+
+[使用指南与接线表](docs/HAPPYWAN.md) · [文生示例](example_workflows/happywan_text_example.json) · [局部编辑示例](example_workflows/happywan_edit_example.json) · [85 秒双段示例](example_workflows/happywan_drama85_example.json)
+
 ## 独立 Qwen4 本地多模态节点
 
 要直接用 Qwen4 对话、读图或分析视频画面，请添加 **Qwen4 GGUF 本地多模态（T8）**，而不是 Qwen Image 2.1。它直出回答文本和运行报告，不套图像增强规则；最多接四张图片和一个只采样画面的视频。原有增强节点仍可在各自的「本地 GGUF」渠道或通过共享 `T8 LLM Provider Config` 选用 Qwen4，保持原本的提示词协议。
