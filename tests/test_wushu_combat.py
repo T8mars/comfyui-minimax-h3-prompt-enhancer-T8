@@ -1,5 +1,6 @@
 """Pinned-source integration and offline compatibility; not inference quality."""
 from __future__ import annotations
+from h3_gguf_baseline_projection import historical_bytes
 
 import copy
 import ast
@@ -182,7 +183,7 @@ class WushuIntegrationTests(OfflineGuards, unittest.TestCase):
         # contract and unrelated node-creation UI frozen, rather than requiring
         # the broken reload implementation to remain byte-for-byte unchanged.
         for path in ("web/js/minimax_h3_prompt_enhancer.js", "web/js/seedance20_prompt_enhancer.js"):
-            current = project_strata_ui((ROOT / path).read_text(encoding="utf-8"))
+            current = project_strata_ui(historical_bytes(ROOT, GIT_ROOT, path).decode("utf-8"))
             previous = frozen_bytes(path).decode("utf-8").replace("\r\n", "\n")
             pattern = r"const SERIALIZED_WIDGET_NAMES = \[[\s\S]*?\];"
             self.assertEqual(re.search(pattern, current).group(), re.search(pattern, previous).group())

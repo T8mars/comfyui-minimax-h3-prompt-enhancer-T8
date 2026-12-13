@@ -5,6 +5,11 @@ Semantic Versioning and match the versions published to the Comfy Registry.
 
 ## [Unreleased]
 
+## [1.47.3] - 2026-12-13
+
+- Fix the five historical compatibility checks that blocked the 1.47.2 Registry release. Pin the six reviewed H3 UI regions and continue comparing the rest of the source and workflows against their original baselines. Add a regression test for unexpected changes inside and outside those regions.
+- Includes the 1.47.2 inline GGUF controls without further runtime or workflow changes.
+
 ## [1.47.2] - 2026-12-13
 
 - Fix the MiniMax H3 video prompt enhancer's local GGUF controls. Selecting GGUF now shows the model and vision projector immediately below API mode. Expand the inline settings there instead of using a second switch at the node footer.

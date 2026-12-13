@@ -1,4 +1,5 @@
 """CPU request contracts only: no LLM compliance or rendered-quality claims."""
+from h3_gguf_baseline_projection import historical_bytes
 from visual_style_baseline_projection import without_style_signature, without_style_inputs
 from h3_length_baseline_projection import allow_h3_target_widget_range
 import ast
@@ -465,6 +466,18 @@ class StoryboardDirectorTests(unittest.TestCase):
         self.assertNotIn(SOCKET, [i.id for i in moss.MOSSImagePromptEnhancer.define_schema().inputs])
         self.assertNotIn("storyboard_director", (ROOT / "moss_image.py").read_text(encoding="utf-8"))
 
+    def test_h3_inline_projection_rejects_drift_and_preserves_unrelated_bytes(self):
+        from h3_gguf_baseline_projection import project_inline_gguf
+
+        path = "web/js/minimax_h3_prompt_enhancer.js"
+        source = (ROOT / path).read_bytes().replace(b"\r\n", b"\n")
+        expected = subprocess.check_output(["git", "show", BASELINE + ":" + path], cwd=GIT_ROOT)
+        self.assertEqual(project_inline_gguf(source, GIT_ROOT), expected)
+        with self.assertRaisesRegex(AssertionError, "Unreviewed H3 UI change"):
+            project_inline_gguf(source.replace(b"tokens.step2 = 256;", b"tokens.step2 = 128;"), GIT_ROOT)
+        changed = source.replace(b"const SERIALIZED_WIDGET_NAMES", b"const DRIFTED_WIDGET_NAMES")
+        self.assertNotEqual(project_inline_gguf(changed, GIT_ROOT), expected)
+
     def test_old_main_widgets_examples_and_planners_are_unchanged(self):
         paths = subprocess.check_output(["git", "ls-tree", "-r", "--name-only", BASELINE, "--", "example_workflows",
                                          "web/js/minimax_h3_prompt_enhancer.js", "web/js/seedance20_prompt_enhancer.js",
@@ -472,7 +485,7 @@ class StoryboardDirectorTests(unittest.TestCase):
         for path in paths:
             if path.endswith((".json", ".js", ".py")):
                 expected = subprocess.check_output(["git", "show", BASELINE + ":" + path], cwd=GIT_ROOT).replace(b"\r\n", b"\n")
-                self.assertEqual((ROOT / path).read_bytes().replace(b"\r\n", b"\n"), expected, path)
+                self.assertEqual(historical_bytes(ROOT, GIT_ROOT, path), expected, path)
 
 
 if __name__ == "__main__":

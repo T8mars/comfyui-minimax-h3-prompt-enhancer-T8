@@ -1,5 +1,6 @@
 """CPU contracts, not LLM compliance or rendered emotion measurements."""
 from __future__ import annotations
+from h3_gguf_baseline_projection import historical_bytes
 
 from visual_style_baseline_projection import without_style_signature
 import copy
@@ -240,7 +241,7 @@ class EmotionPerformanceTests(unittest.TestCase):
         for path in paths:
             if path.endswith((".json", ".js")):
                 old = subprocess.check_output(["git", "show", f"{BASELINE}:{path}"], cwd=GIT_ROOT).replace(b"\r\n", b"\n")
-                current=(ROOT / path).read_bytes().replace(b"\r\n", b"\n")
+                current = historical_bytes(ROOT, GIT_ROOT, path)
                 if path == "web/js/minimax_h3_prompt_enhancer.js":
                     for addition in ('    Hybrid: "Hybrid（关键帧+参考混合生成）",\n',
                                      '                if (["hybrid", "Hybrid — 关键帧+参考混合生成"].includes(taskTypeWidget?.value)) taskTypeWidget.value = TASK_TYPE_LABELS.Hybrid;\n'):

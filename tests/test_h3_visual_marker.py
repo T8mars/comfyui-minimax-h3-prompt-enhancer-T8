@@ -1,4 +1,5 @@
 """CPU authoring contracts. No model/video-benefit or downstream-binding claims."""
+from h3_gguf_baseline_projection import historical_bytes
 import asyncio
 from qwen_edit_baseline_projection import allow_qwen_image_edit_mode_fix
 from visual_style_baseline_projection import without_style_signature, without_style_inputs, project_style_ast
@@ -304,7 +305,7 @@ class VisualMarkerTests(unittest.TestCase):
             if path == "seedance20.py":
                 self.assertEqual(ast.dump(project_style_ast((ROOT/path).read_text(encoding="utf-8"))), ast.dump(ast.parse(old)), path)
             else:
-                self.assertEqual((ROOT/path).read_bytes().replace(b"\r\n", b"\n"), old.replace(b"\r\n", b"\n"), path)
+                self.assertEqual(historical_bytes(ROOT, GIT_ROOT, path), old.replace(b"\r\n", b"\n"), path)
         self.assertEqual([x.id for x in without_style_inputs(schema.inputs)][-2:], ["storyboard_director_config", "visual_marker_config"])
         self.assertEqual(len(schema.outputs), 6)
         package = sys.modules[h3.__package__]
