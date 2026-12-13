@@ -125,7 +125,9 @@ Two independent text-only planning nodes are included: **T8 Lyric Writer** retur
 
 A lyric plan can feed Music 3 or YuE2. An arrangement plan is projected only through a small allow-list of music fields; external Skill markup or free-form text is never injected wholesale into a Caption. Plans use `t8-lyric-plan/v1` and `t8-arrangement-plan/v1`, with schema, size, and credential-leak checks before connection. Text review is not an audible-music or audio-render acceptance test.
 
-## HappyWan Prompt Enhancer (1.46.0)
+## HappyWan Prompt Enhancer (1.47.0)
+
+**45 seconds, 60 shots:** select `reference`, connect Ref image 1, and set total seconds to 45, prompt count to 1, SHOTS per part to 60, total prompt characters to a target such as 3500 (0: auto), and part to export to 1. **The part number is not a shot count.** For 3–99 shots in non-edit plans, each cut has a camera description and action, plus timestamps for fixed durations. Reference image, video and audio inputs expand as you connect them.
 
 Search the canvas for **HappyWan Prompt Enhancer (T8)**. Enter a brief, connect the first output to **T8 Show Text**, then click **Enhance only**. This writes the prompt without submitting a HappyWan video job. The default writer is local GGUF; choosing a cloud LLM may incur **text-generation** charges.
 

@@ -25,9 +25,42 @@ function shareable(k,value){
     return value;
 }
 const BASIC = new Set(["prompt","task_type","target_model","duration_seconds","active_part","output_language",
-    "director_profile","performance_mode","api_mode","local_model","local_mmproj"]);
+    "director_profile","performance_mode","api_mode","local_model","local_mmproj","shot_count","total_chars","prompt_count"]);
 const layoutState=new WeakMap();
+function labelMedia(n){
+    const names={image:"参考图",video:"参考视频",audio:"参考音频"};
+    for(const input of n.inputs||[]){
+        const m=/^reference_(?:images|videos|audios)\.(image|video|audio)(\d+)$/.exec(input.name);
+        if(!m || (input.label && !input.label.startsWith(names[m[1]])))continue;
+        input.label=names[m[1]]+" "+m[2]+" / Ref "+m[1]+" "+m[2];
+    }
+}
+// Only constrain literal canvas fields. Linked inputs are resolved at execution
+// and a cached plan can have more parts than the currently displayed one.
+function syncPartSelector(n){
+    const part=widget(n,"active_part");
+    if(!part || !part.options)return;
+    const duration=widget(n,"duration_seconds")?.value;
+    const count=widget(n,"prompt_count")?.value ?? 0;
+    const linked=(n.inputs || []).some(i=>i.link!=null &&
+        ["active_part","duration_seconds","prompt_count","task_type"].includes(i.widget?.name || i.name));
+    let limit=100;
+    if(!linked && Number.isInteger(duration) && (duration===-1 || duration>=2) &&
+        Number.isInteger(count) && count>=0 && count<=100){
+        const planned=widget(n,"task_type")?.value==="edit"?1:(count || (duration===-1?1:Math.ceil(duration/45)));
+        limit=Math.max(planned,history.get(n)?.report?.segment_count || 0);
+    }
+    if(part.options.max!==limit)part.options.max=limit;
+    if(limit===1 && part.value>1 && (widget(n,"recovery_action")?.value || "normal")==="normal"){
+        // There is exactly one possible selection. Do not repurpose it as a shot count.
+        part.value=1;
+        if(part.inputEl)part.inputEl.value="1";
+        n.setDirtyCanvas?.(true,true);
+    }
+}
 function refreshLayout(n, force=false){
+    labelMedia(n);
+    syncPartSelector(n);
     const advanced=Boolean(n.t8HappyWanAdvanced), local=String(widget(n,"api_mode")?.value).includes("GGUF");
     const signature=JSON.stringify([advanced,local,(n.inputs||[]).filter(i=>i.link!=null).map(i=>i.name)]);
     if(!force && signature===layoutState.get(n))return;
@@ -38,12 +71,15 @@ function refreshLayout(n, force=false){
         const linked=n.inputs?.some(i=>(i.name===w.name || i.widget?.name===w.name)&&i.link!=null);
         const nativeConverted=Object.hasOwn(w,"origType") && w.type?.startsWith("converted-widget");
         const inline=typeof n.updateComputedDisabled==="function";
-        const shouldShow=Boolean((advanced || BASIC.has(w.name) || (linked && inline)) &&
+        const legacyLength=w.name==="target_chars" && (!widget(n,"total_chars") || (w.value>0 && !widget(n,"total_chars").value));
+        const shouldShow=Boolean((advanced || legacyLength || BASIC.has(w.name) || (linked && inline)) &&
             (!["local_model","local_mmproj"].includes(w.name) || local || advanced || linked)
             && (!linked || inline) && !nativeConverted);
         w.t8HappyWanOriginal ||= {type:nativeConverted?w.origType:w.type,compute:nativeConverted?w.origComputeSize:w.computeSize,display:w.element?.style?.display||""};
         if(!nativeConverted){
-            w.type=shouldShow?w.t8HappyWanOriginal.type:"converted-widget";
+            // Vue Nodes renders converted-widget as a real socket even when
+            // hidden. Keep native types and hide the row, not the value.
+            if(!w.visibility)w.type=shouldShow?w.t8HappyWanOriginal.type:"converted-widget";
             w.computeSize=shouldShow?(linked?()=>[0,20]:w.t8HappyWanOriginal.compute):()=>[0,-4];
         }
         // Set the visibility *after* replacing converted-widget. In current
@@ -60,19 +96,48 @@ function refreshLayout(n, force=false){
     }
     n.setDirtyCanvas?.(true,true);
 }
-const named = n => Object.fromEntries((n.widgets || []).filter(eligible)
-    .map(w => [w.name, shareable(w.name,w.value)]));
+// Runtime presentation is independent of the positional workflow format.
+// Keep the original widget objects (including converted inputs and callbacks).
+const savedOrder=new WeakMap();
+function arrangeControls(n){
+    if(savedOrder.has(n) || !n.widgets?.length)return;
+    const widgets=[...n.widgets];
+    savedOrder.set(n,widgets.map(w=>w.name));
+    const primary=["prompt","duration_seconds","shot_count",widget(n,"total_chars")?"total_chars":"target_chars",
+        "prompt_count","active_part"];
+    const front=primary.map(k=>widget(n,k)).filter(Boolean);
+    for(const w of front)if(w.advanced)w.advanced=false;
+    n.widgets.splice(0,widgets.length,...front,...widgets.filter(w=>!front.includes(w)));
+}
+function named(n){
+    const values=new Map((n.widgets || []).filter(eligible).map(w=>[w.name,shareable(w.name,w.value)]));
+    const keys=new Set([...(savedOrder.get(n)||[]),...values.keys()]);
+    return Object.fromEntries([...keys].filter(k=>values.has(k)).map(k=>[k,values.get(k)]));
+}
 
 function safeMap(n, data) {
     // New workflows carry named state. Positional-only legacy inputs are left to Comfy.
     const saved = [data?.properties?.[STATE], data?.widgets_values_named].filter(
         value=>value && typeof value==="object" && !Array.isArray(value));
+    if (!saved.length && savedOrder.has(n) && Array.isArray(data?.widgets_values)){
+        const keys=savedOrder.get(n);
+        saved.push(Object.fromEntries(keys.map((key,i)=>[key,data.widgets_values[i]])));
+    }
     if (!saved.length) return null;
     const map = {};
+    for(const name of ["prompt_count","total_chars"])if(widget(n,name))map[name]=0;
     for (const w of n.widgets || []) {
         if (!eligible(w)) continue;
         if (secret(w.name) || localPath(w.name)) { map[w.name] = ""; continue; }
         if (w.name === "recovery_action") { map[w.name] = "normal"; continue; }
+        // A ComfyUI debug export redacts any name containing "token", even
+        // this integer. Never feed the redaction string to the runtime.
+        if(w.name==="local_max_tokens"){
+            const raw=data.widgets_values?.[savedOrder.get(n)?.indexOf(w.name)];
+            const value=[...saved.map(item=>item[w.name]),raw].find(v=>Number.isInteger(v) && v>=256 && v<=61440);
+            map[w.name]=value ?? 2048;
+            continue;
+        }
         for(const candidate of saved){
             const value=candidate[w.name];
             if(!Object.hasOwn(candidate,w.name)||!scalar(value)||typeof value!==typeof w.value)continue;
@@ -137,8 +202,17 @@ function preflight(node) {
     }
     if(!linked.has("duration_seconds") && Number.isFinite(duration) &&
         (duration!==-1 && (!Number.isInteger(duration)||duration<2||duration>3600)))errors.push("有效时长为 -1 或 2–3600 秒，超过 45 秒分段");
-    if(!linked.has("active_part") && !linked.has("duration_seconds") && part>1 && (duration===-1 || duration<=45))
-        errors.push("当前单段设置没有该段号 / Active part exceeds this plan");
+    const count=widget(node,"prompt_count")?.value ?? 0;
+    if(!linked.has("prompt_count") && !linked.has("task_type")){
+        if(task==="edit" && count>1)errors.push("视频编辑只支持一条提示词 / Editing uses one prompt");
+        if(!linked.has("duration_seconds")){
+            const parts=task==="edit"?1:(count || (duration===-1?1:Math.ceil(duration/45)));
+            if(task!=="edit" && count>0 && duration!==-1 && (duration<2*count || duration>45*count))
+                errors.push("每条需 2–45 秒，请调整总时长或条数 / Allow 2–45 seconds per prompt");
+            if(!linked.has("active_part") && part>parts)
+                errors.push("段号超出提示词条数；单段请选 1，镜头数填「每段镜数」 / Use Shots per part for shot count");
+        }
+    }
     const dynamic=connections.filter(k=>!["source_video","first_frame","last_frame"].includes(k)&&!k.startsWith("reference_"));
     return {current_task:linked.has("task_type")?null:task,current_duration:linked.has("duration_seconds")?null:duration,
         current_part:linked.has("active_part")?null:part,connected:connections,errors,notices,runtime_checks:dynamic,
@@ -214,6 +288,8 @@ async function queueText(node) {
 function install(n) {
     if(n.t8HappyWanUI)return;
     n.t8HappyWanUI=true;
+    arrangeControls(n);
+    labelMedia(n);
     button(n,"高级设置 / Advanced",()=>{
         n.t8HappyWanAdvanced=!n.t8HappyWanAdvanced;
         if("showAdvanced" in n)n.showAdvanced=n.t8HappyWanAdvanced;
@@ -245,6 +321,16 @@ function install(n) {
     });
     const ensure=n.t8EnsureRecoverySlot;
     n.t8EnsureRecoverySlot=()=>{ensure?.(); const g=app.rootGraph || app.graph;ensureWorkflowOwner(n,g,OWNER);ensureAcrossGraphs(n,g);};
+    for(const name of ["duration_seconds","prompt_count","task_type","active_part","total_chars"]){
+        const field=widget(n,name);
+        if(!field)continue;
+        const original=field.callback;
+        field.callback=function(){
+            const result=original?.apply(this,arguments);
+            queueMicrotask(()=>name==="total_chars"?refreshLayout(n,true):syncPartSelector(n));
+            return result;
+        };
+    }
     const provider=widget(n,"api_mode");
     if(provider){
         const change=provider.callback;provider.callback=function(){const r=change?.apply(this,arguments);requestAnimationFrame(()=>refreshLayout(n));return r;};
@@ -273,6 +359,15 @@ app.registerExtension({
         proto.onNodeCreated=function(){ const r=onNodeCreated?.apply(this,arguments);install(this);return r; };
         proto.onDrawForeground=function(ctx){const result=onDrawForeground?.apply(this,arguments);drawLinkedText(this,ctx);return result;};
         proto.onAdded=function(){const r=onAdded?.apply(this,arguments);this.t8EnsureRecoverySlot?.();return r;};
+        // LiteGraph may assign positional values before calling onConfigure.
+        // Project from the stored layout while widget types are still pristine.
+        const configure=proto.configure;
+        if(typeof configure==="function")proto.configure=function(info,...args){
+            const map=safeMap(this,info);
+            if(map)info={...info,widgets_values_named:map,
+                widgets_values:this.widgets.map(w=>map[w.name] ?? w.value)};
+            return configure.call(this,info,...args);
+        };
         proto.onConfigure=function(info){
             const map=safeMap(this,info);
             const adjusted=map ? {...info,widgets_values:(this.widgets || []).map(w=>map[w.name] ?? w.value),widgets_values_named:map} : info;
@@ -286,7 +381,9 @@ app.registerExtension({
                 if(v!==w.value){w.value=v;if(w.inputEl)w.inputEl.value=String(v);}
             }
             if(typeof info?.properties?.[OWNER]==="string") (this.properties ||= {})[OWNER]=info.properties[OWNER];
-            this.t8EnsureRecoverySlot?.();history.delete(this);requestAnimationFrame(()=>refreshLayout(this,true));return r;
+            this.t8EnsureRecoverySlot?.();history.delete(this);
+            syncPartSelector(this);
+            requestAnimationFrame(()=>refreshLayout(this,true));return r;
         };
         proto.onSerialize=function(info){
             const r=onSerialize?.apply(this,arguments);
@@ -299,7 +396,7 @@ app.registerExtension({
         proto.onExecuted=function(msg){
             const r=onExecuted?.apply(this,arguments);
             const p=msg?.t8_happywan_prompt?.[0], report=msg?.t8_happywan_report?.[0];
-            if(typeof p==="string"){let parsed=null;try{parsed=JSON.parse(report);}catch{/* absent */}history.set(this,{prompt:p,report:parsed});}
+            if(typeof p==="string"){let parsed=null;try{parsed=JSON.parse(report);}catch{/* absent */}history.set(this,{prompt:p,report:parsed});syncPartSelector(this);}
             return r;
         };
         proto.onConnectionsChange=function(){const r=onConnectionsChange?.apply(this,arguments);requestAnimationFrame(()=>refreshLayout(this));return r;};

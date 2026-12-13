@@ -37,6 +37,37 @@ class HappyWanIntegrationTests(unittest.TestCase):
         self.server.shutdown(); self.server.server_close(); self.thread.join(2)
     def use(self,**over):
         return hw.HappyWanPromptEnhancer.execute(**{**self.base,**over})
+    def test_manual_prompt_count_drives_one_writer_call_and_segment_selection(self):
+        self.replies[:]=[json.dumps({"segments":[
+            {"prompt":"蓝杯立在石桌中央，窗帘轻晃。","handoff":"杯在桌上。"},
+            {"prompt":"蓝杯在桌上，阳光落在杯沿。","handoff":"光照杯沿。"},
+            {"prompt":"阳光下，蓝杯在桌上投下一道影子。"}]})]
+        node=self.use(duration_seconds=12,prompt_count=3,active_part=2,shot_count=1,target_chars=150)
+        self.assertEqual(len(self.calls),1)
+        self.assertIn("Exactly 3 segment(s)",self.calls[0][1]["messages"][0]["content"])
+        self.assertEqual(json.loads(node.result[1])["duration"],4)
+        self.assertEqual(len(json.loads(node.result[3])["segments"]),3)
+        self.assertIn("阳光落在杯沿",node.result[0])
+
+    def test_structured_local_shot_list_budget_and_reference_binding(self):
+        t=contract.prepare_task({"prompt":"女人跳KPOP，45秒视频，60个镜头","duration_seconds":45,
+                                 "task_type":"reference"},{"image1":np.zeros((1,256,256,3))},{},{})
+        segment=runtime.local_response_format(t)["schema"]["properties"]["segments"]["items"]
+        shots=segment["properties"]["shots"]
+        self.assertEqual(shots["type"],"object")
+        self.assertEqual(list(shots["properties"]),list(t["dance_phrases"]))
+        self.assertEqual([row["minItems"] for row in shots["properties"].values()],[10]*6)
+        self.assertEqual([row["maxItems"] for row in shots["properties"].values()],[10]*6)
+        entry=dict(summary="独舞。",binding="@Image1 参考人物。",setting="练习室，鼓点清晰。",
+                   shots=[dict(camera="中景",action=f"舞者在第{i+1}拍收回右脚。") for i in range(60)],handoff="")
+        for group in shots["properties"].values():
+            self.assertEqual(group["items"]["required"],["camera","action"])
+        result=contract.build_outputs(t,json.dumps({"segments":[entry]}))[0]
+        self.assertIn("【参考素材绑定】@Image1",result)
+        entry['binding']=""
+        with self.assertRaisesRegex(contract.ContractError,"missing_shot_binding"):
+            contract.build_outputs(t,json.dumps({"segments":[entry]}))
+
     def test_transport_roles_and_recovery(self):
         node=self.use(system_prompt="保持简体中文",recovery_slot="happywan:unit:scope-A")
         self.assertEqual(len(node.result),5)

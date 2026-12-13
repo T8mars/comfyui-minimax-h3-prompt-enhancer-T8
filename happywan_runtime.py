@@ -84,6 +84,20 @@ def local_response_format(task):
     n=len(task["durations"])
     segment={"type":"object","properties":{"prompt":{"type":"string"},"handoff":{"type":"string"}},
              "required":["prompt","handoff"],"additionalProperties":False}
+    if task.get("shot_list"):
+        count=task["fixed_shot_count"]
+        properties={k:{"type":"string"} for k in ("summary","binding","setting")}
+        shot={"type":"object","properties":{"camera":{"type":"string"},"action":{"type":"string"}},
+              "required":["camera","action"],"additionalProperties":False}
+        def shot_array(size):
+            return {"type":"array","minItems":size,"maxItems":size,"items":shot}
+        if task.get("dance_phrases"):
+            groups={name:shot_array(size) for name,size in task["dance_phrases"].items()}
+            properties["shots"]={"type":"object","properties":groups,"required":list(groups),"additionalProperties":False}
+        else:
+            properties["shots"]=shot_array(count)
+        properties["handoff"]={"type":"string"}
+        segment={"type":"object","properties":properties,"required":list(properties),"additionalProperties":False}
     fields={"segments":{"type":"array","minItems":n,"maxItems":n,"items":segment}}
     if task["postproduction"]:
         fields["postproduction"]={"type":"object","properties":{k:{"type":"string"} for k in
@@ -169,7 +183,15 @@ def setup_completion(stack, values, task, loaded, sysmsg, usermsg, report):
         usermsg+="\nNo reference pixels or audio were provided to the writer. Use the bindings and explicit descriptions only."
     messages=[{"role":"system","content":sysmsg},{"role":"user","content":usermsg}]
     if local:
-        settings=settings_from_values(**{k:values[k] for k in LOCAL_FIELDS if k in values})
+        local_values={k:values[k] for k in LOCAL_FIELDS if k in values}
+        if (task.get("shot_list") or task.get("total_chars")) and not values.get("provider_config") and int(local_values.get("local_max_tokens",2048)) == 2048:
+            # The original default often stops halfway through long shot lists.
+            limit=int(local_values.get("local_context_size",16384))-4096
+            estimate=max((512+96*task["fixed_shot_count"])*len(task["durations"]),
+                         512+2*task.get("total_chars",0))
+            local_values["local_max_tokens"]=max(2048,min(limit,estimate))
+            report["shot_list_output_budget"]=local_values["local_max_tokens"]
+        settings=settings_from_values(**local_values)
         parts=[]
         if assets:
             budget=local_visual_part_budget(messages,settings,required_visual_parts=len(assets))
@@ -220,6 +242,7 @@ def generate(inputs):
     single={k:v.get(k) for k in ("first_frame","last_frame","source_video")}
     task=contract.prepare_task(v,*groups,**single)
     v["reference_images"]=groups[0]
+    v["shot_count"]=task["fixed_shot_count"]
     director,dir_report=director_instruction(v,task)
     sysmsg=("You are the HappyWan native video prompt writer; never generate, upload or submit a video task. "
             "Use the requested output language for each prompt except exact locked literals and media tags. "
@@ -237,6 +260,9 @@ def generate(inputs):
     payload={k:task[k] for k in ("mode","prompt","bindings","settings","durations","locked_text","constraints","output_language",
                                    "fixed_shot_count","edit_scope","target_chars","postproduction")}
     payload.update(reference_context=v.get("reference_context") or "",rewrite_mode=v["rewrite_mode"])
+    if task.get("total_chars"):
+        payload["total_chars"]=task["total_chars"]
+        payload["part_char_targets"]=task["part_char_targets"]
     if task.get("story_beats"):
         payload["story_beats"]=task["story_beats"]
     usermsg=json.dumps(payload,ensure_ascii=False,separators=(",",":"))

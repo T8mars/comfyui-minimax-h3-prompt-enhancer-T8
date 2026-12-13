@@ -25,6 +25,64 @@ class Video:
 
 
 class HappyWanContractTests(unittest.TestCase):
+    def test_explicit_prompt_count_is_separate_from_shots_and_length(self):
+        plan = task(duration_seconds=13, prompt_count=3, active_part=2, shot_count=2, target_chars=140)
+        self.assertEqual(plan["durations"], [5, 4, 4])
+        self.assertEqual(plan["settings"]["duration"], 4)
+        self.assertEqual(plan["fixed_shot_count"], 2)
+        self.assertEqual(plan["target_chars"], 140)
+        self.assertIn("Exactly 3 segment(s)", output_instruction(plan))
+        self.assertEqual(task(prompt_count=3)["durations"], [-1, -1, -1])
+        self.assertEqual(task(duration_seconds=85, prompt_count=0)["durations"], [40, 45])
+        for duration, count in [(5, 3), (91, 2), (5, -1), (-1, 101)]:
+            with self.assertRaisesRegex(ContractError, "prompt_count"):
+                task(duration_seconds=duration, prompt_count=count)
+        with self.assertRaisesRegex(ContractError, "edit_single_prompt"):
+            task("edit", source=Video(), prompt="只修改杯子颜色，其他不变。", prompt_count=2)
+
+    def test_dense_shots_from_brief_must_cover_the_full_duration(self):
+        import re
+        t=task(prompt="女人跳KPOP，45秒视频，60个镜头", duration_seconds=45, shot_count=0)
+        self.assertEqual(t["fixed_shot_count"],60)
+        self.assertIn("exactly 60 distinct shots", output_instruction(t))
+        self.assertIn("0.7–0.8", output_instruction(t))
+        self.assertIn("Seconds available per shot in each part, in order: 1.0, 0.8",
+                      output_instruction(task(duration_seconds=9, prompt_count=2, shot_count=5)))
+        self.assertNotIn("Seconds available per shot", output_instruction(task(duration_seconds=-1, shot_count=5)))
+        with self.assertRaisesRegex(ContractError, "shot_count_mismatch"):
+            build_outputs(t, "共60个镜头，第1–10镜：推近。第11–25镜：全身。最后5秒定格。")
+        shots=[dict(camera="侧面中景", action=f"舞者第{i+1}拍移步，右肩下沉。") for i in range(60)]
+        seg=dict(summary="舞者踩点。",setting="排练室，低音鼓点。",binding="",shots=shots,handoff="")
+        def render():
+            return build_outputs(t,json.dumps({"segments":[seg]}))[0]
+        result=render()
+        spans=re.findall(r"^镜头(\d+)：(\d+:\d+\.\d)–(\d+:\d+\.\d) ",result,re.M)
+        self.assertEqual([int(v[0]) for v in spans],list(range(1,61)))
+        self.assertEqual((spans[0][1],spans[-1][2]),("00:00.0","00:45.0"))
+        self.assertTrue(all(a[2]==b[1] for a,b in zip(spans,spans[1:])))
+        self.assertIn("【分镜设计】",result)
+        self.assertIn("侧面中景，舞者第1拍移步", result)
+        for key in ("camera", "action"):
+            val=shots[1].pop(key)
+            with self.assertRaisesRegex(ContractError,"expected_camera_and_action"):
+                render()
+            shots[1][key]=val
+        shots[1]=shots[0]
+        with self.assertRaisesRegex(ContractError,"duplicate_shot"):
+            render()
+        shots.pop()
+        with self.assertRaisesRegex(ContractError,"shot_count_mismatch"):
+            render()
+
+    def test_dense_shots_respect_explicit_widget_and_do_not_parse_dialogue(self):
+        self.assertEqual(task(prompt="写着「60个镜头」的书。")["fixed_shot_count"],0)
+        self.assertEqual(task(prompt="这个动作分60个镜头",shot_count=4)["fixed_shot_count"],4)
+        self.assertEqual(task(prompt="KPOP, 60 shots")["fixed_shot_count"],60)
+        with self.assertRaisesRegex(ContractError,"shot_duration_too_short"):
+            task(shot_count=21,duration_seconds=2)
+        with self.assertRaisesRegex(ContractError,"shot_count_out_of_range"):
+            task(shot_count=100,duration_seconds=45)
+
     def test_simple_five_strings_native_not_billable(self):
         t = task("auto", target_model="happywan-prime", video_seed=2147483647, seed=1)
         out = build_outputs(t, "猫抬头看向窗外。")
@@ -35,6 +93,26 @@ class HappyWanContractTests(unittest.TestCase):
         self.assertEqual(json.loads(out[1])["video_seed"], 2147483647)
         self.assertNotIn("seed",json.loads(out[1]))
         self.assertFalse(json.loads(out[4])["downstream_video_submitted"])
+
+    def test_total_prompt_length_is_shared_not_multiplied(self):
+        t=task(duration_seconds=12,prompt_count=3,total_chars=1001,target_chars=700)
+        self.assertEqual(t["part_char_targets"],[334,334,333])
+        self.assertIn("1001 characters TOTAL",output_instruction(t))
+        self.assertNotIn("700 characters per part",output_instruction(t))
+        self.assertEqual(task(duration_seconds=85,target_chars=200)["part_char_targets"],[200,200])
+        for v in [-1,1,25001]:
+            with self.assertRaisesRegex(ContractError,"total_chars"):
+                task(duration_seconds=12,prompt_count=3,total_chars=v)
+        one=task(duration_seconds=45,total_chars=2800)
+        text="窗边的猫抬头望向天空。"
+        report=json.loads(build_outputs(one,text)[4])
+        self.assertEqual((report["total_chars_target"],report["actual_prompt_chars"]),(2800,len(text)))
+
+    def test_invalid_runtime_part_reports_correct_field_before_writing(self):
+        with self.assertRaisesRegex(ContractError, "active_part_out_of_range.*1 段.*42 段.*每段镜数"):
+            task(duration_seconds=45, active_part=42, shot_count=0)
+        with self.assertRaisesRegex(ContractError, "Select part 1–2"):
+            task(duration_seconds=85, active_part=3)
 
     def test_auto_split_and_current_part(self):
         self.assertEqual(task(duration_seconds="-1")["durations"],[-1])

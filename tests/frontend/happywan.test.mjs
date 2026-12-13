@@ -64,3 +64,68 @@ test("a second preview click cannot buy the same in-flight task twice",async()=>
     g._nodes=[n,{id:2,type:"T8ShowText",inputs:[{name:"text"}]}];g.links={9:{target_id:2,target_slot:0}};
     await queueText(n);await assert.rejects(queueText(n),/重复请求/);assert.equal(queued.length,1);
 });
+
+test("HappyWan native hidden controls stay controls, without extra socket rows",()=>{
+    const {refreshLayout,preflight}=new Function("app","api",source+"\nreturn {refreshLayout,preflight};")({registerExtension(){}},{});
+    const values={duration_seconds:12,task_type:"text",prompt_count:3,active_part:2,target_chars:140,shot_count:2,ratio:"adaptive"};
+    const n={inputs:[{name:"reference_videos.video1"}],widgets:Object.entries(values).map(([name,value])=>({name,value,type:"number",visibility:{}}))};
+    refreshLayout(n,true);
+    assert.equal(n.widgets.find(w=>w.name==="ratio").type,"number");
+    assert.equal(n.widgets.find(w=>w.name==="ratio").hidden,true);
+    for(const name of ["shot_count","target_chars","prompt_count"])assert.equal(n.widgets.find(w=>w.name===name).hidden,false);
+    assert.match(n.inputs[0].label,/参考视频/);
+    assert.deepEqual(preflight(n).errors,[]);
+    n.widgets.find(w=>w.name==="duration_seconds").value=5;
+    assert.match(preflight(n).errors.join(),/2–45/);
+    n.inputs.push({name:"prompt_count",link:10});
+    assert.deepEqual(preflight(n).errors,[]);
+    n.t8HappyWanAdvanced=true;refreshLayout(n,true);
+    assert.equal(n.widgets.find(w=>w.name==="ratio").hidden,false);
+});
+
+test("single-part legacy selector resets to one, not shots; linked and cached parts stay selectable",()=>{
+    const {syncPartSelector,history}=new Function("app","api",source+"\nreturn {syncPartSelector,history};")({registerExtension(){}},{});
+    const fields={duration_seconds:45,active_part:42,task_type:"reference",shot_count:0};
+    const n={inputs:[],widgets:Object.entries(fields).map(([name,value])=>({name,value,options:{max:100}}))};
+    const w=name=>n.widgets.find(i=>i.name===name);
+    const sync=()=>{syncPartSelector(n);return [w("active_part").value,w("active_part").options.max,w("shot_count").value];};
+    assert.deepEqual(sync(),[1,1,0]);
+    w("shot_count").value=42;
+    w("duration_seconds").value=85; w("active_part").value=2;
+    assert.deepEqual(sync(),[2,2,42]);
+    w("duration_seconds").value=45;
+    n.widgets.push({name:"prompt_count",value:3});
+    assert.deepEqual(sync(),[2,3,42]);
+    w("prompt_count").value=0;
+    for(const key of ["duration_seconds","task_type","active_part","prompt_count"]){
+        n.inputs=[{name:key,link:0}];
+        assert.deepEqual(sync(),[2,100,42]);
+    }
+    n.inputs=[];
+    history.set(n,{report:{segment_count:4}});
+    assert.deepEqual(sync(),[2,4,42]);
+    history.delete(n);
+    assert.deepEqual(sync(),[1,1,42]);
+});
+
+test("SHOTS and total length follow duration but named and positional exports keep old indexes",()=>{
+    const {arrangeControls,refreshLayout,named,safeMap}=new Function("app","api",source+"\nreturn {arrangeControls,refreshLayout,named,safeMap};")({registerExtension(){}},{});
+    const original={prompt:"舞者",duration_seconds:45,active_part:1,task_type:"reference",shot_count:42,target_chars:0,prompt_count:1,total_chars:2200};
+    const n={inputs:[],widgets:Object.entries(original).map(([name,value])=>({name,value,visibility:{},type:typeof value,options:{}}))};
+    arrangeControls(n);refreshLayout(n,true);
+    assert.deepEqual(n.widgets.filter(w=>!w.hidden).map(w=>w.name),["prompt","duration_seconds","shot_count","total_chars","prompt_count","active_part","task_type"]);
+    assert.deepEqual(Object.values(named(n)),Object.values(original));
+    const old=safeMap(n,{widgets_values:["新内容",12,1,"text",6,450]});
+    assert.deepEqual([old.prompt,old.shot_count,old.target_chars,old.prompt_count,old.total_chars],["新内容",6,450,0,0]);
+});
+
+test("debug export redaction of numeric local_max_tokens uses the stored integer, never a string",()=>{
+    const {arrangeControls,safeMap}=new Function("app","api",source+"\nreturn {arrangeControls,safeMap};")({registerExtension(){}},{});
+    const mask="[redacted by the debug report]";
+    const n={widgets:[{name:"local_max_tokens",value:mask}]};
+    arrangeControls(n);
+    const info={widgets_values_named:{local_max_tokens:mask},widgets_values:[4096]};
+    assert.equal(safeMap(n,info).local_max_tokens,4096);
+    delete info.widgets_values;
+    assert.equal(safeMap(n,info).local_max_tokens,2048);
+});

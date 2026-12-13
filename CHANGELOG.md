@@ -5,6 +5,13 @@ Semantic Versioning and match the versions published to the Comfy Registry.
 
 ## [Unreleased]
 
+## [1.47.0] - 2026-12-13
+
+- Place SHOTS and total prompt characters directly under duration. Split the optional total character target across prompts while preserving legacy per-part targets and saved order.
+- Add HappyWan prompt count, separate shots per part (up to 99), and per-shot camera and action checks. Fixed-duration storyboards use contiguous timecodes. Adapt the default local GGUF output budget for long lists.
+- Repair stale single-part selections on the canvas without reinterpreting the part number as a shot count. Explain invalid linked values before generation, and keep multi-part and cached selections available.
+- Label expanding reference image, video and audio inputs, compact unused advanced inputs and keep existing workflow positions and node IDs.
+
 ## [1.46.1] - 2026-12-13
 
 - Restore local GGUF and mmproj discovery when another extension overwrites ComfyUI's registered folders. The catalog reads only configured LLM and clip_vision paths, including extra startup YAML files, without re-registering unrelated folders.

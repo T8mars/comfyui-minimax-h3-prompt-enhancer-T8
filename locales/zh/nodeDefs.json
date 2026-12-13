@@ -263,8 +263,14 @@
       "duration_seconds": {
         "name": "总时长（秒；-1 自动，超 45 秒分段）"
       },
+      "total_chars": {
+        "name": "提示词总字数（0 自动）"
+      },
+      "prompt_count": {
+        "name": "提示词条数（0 自动分段）"
+      },
       "active_part": {
-        "name": "输出第几段"
+        "name": "输出段号（非镜数）"
       },
       "output_language": {
         "name": "正文语言"
@@ -321,13 +327,13 @@
         "name": "下游视频种子"
       },
       "shot_count": {
-        "name": "每段镜数（0 自动）"
+        "name": "每段镜头数 / SHOTS（0 自动）"
       },
       "rewrite_mode": {
         "name": "改写力度"
       },
       "target_chars": {
-        "name": "每段目标字符数（0 自动）"
+        "name": "每段目标字数（总字数为 0 时生效）"
       },
       "system_prompt": {
         "name": "系统补充要求"

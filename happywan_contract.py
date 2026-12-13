@@ -45,12 +45,19 @@ def _int(value, field):
     return int(value)
 
 
-def _durations(value):
+def _durations(value, prompt_count=0):
+    if not 0 <= prompt_count <= 100:
+        raise ContractError("prompt_count_out_of_range: 0–100")
     if str(value).strip().lower() in {"auto", "-1"}:
-        return [-1]
+        return [-1] * (prompt_count or 1)
     total = _int(value, "duration_seconds")
     if not 2 <= total <= 4500:
         raise ContractError("duration_out_of_range: single 2–45s/auto; plan 2–4500s")
+    if prompt_count:
+        if not 2 * prompt_count <= total <= 45 * prompt_count:
+            raise ContractError("prompt_count_duration_conflict: 每条需 2–45 秒；请调整总时长或提示词条数。")
+        seconds, extra = divmod(total, prompt_count)
+        return [seconds + (i < extra) for i in range(prompt_count)]
     count = math.ceil(total / 45)
     result = []
     while count > 1:
@@ -364,6 +371,83 @@ def _story_observations(task,rows):
     return hard,soft
 
 
+def _shot_plan(values, prompt, mode, durations):
+    count = _int(values.get("fixed_shot_count", values.get("shot_count", 0)) or 0, "fixed_shot_count")
+    # Do not interpret quoted dialogue, focal lengths, shot numbers or ranges as counts.
+    if not count and mode != "edit":
+        brief = QUOTES.sub("", prompt)
+        matches = re.findall(r"(?<![\d.第\-至到–])(\d{1,4})\s*(?:个?\s*镜头|个?\s*分镜|镜(?!头)|shots?\b)", brief, re.I)
+        if len(set(matches)) == 1:
+            count = int(matches[0])
+    if not 0 <= count <= 99:
+        raise ContractError("shot_count_out_of_range: 0–99")
+    if mode != "edit" and count > 1 and any(t != -1 and t*10 < count for t in durations):
+        raise ContractError("shot_duration_too_short: 每镜至少需要 0.1 秒。")
+    return count
+
+
+def _dance_phrases(prompt, count):
+    # Group a long choreography into named phrases in the writer's JSON only.
+    # The exported video prompt remains a single continuous list of shots.
+    if count < 12 or not re.search(r"跳舞|跳\s*(?:k[- ]?pop|街舞|爵士)|舞蹈|编舞|群舞|独舞|\b(?:dance|dancing|choreography)\b",prompt,re.I):
+        return {}
+    phases = ("groove", "travelling_steps", "hook", "footwork", "build", "final_chorus")
+    return {f"{phase}_{i*count//6+1:02d}_{(i+1)*count//6:02d}":(i+1)*count//6-i*count//6
+            for i,phase in enumerate(phases)}
+
+
+def _shot_prompt(task, segment, part):
+    count = task["fixed_shot_count"]
+    shots = segment.get("shots") if isinstance(segment, dict) else None
+    phrases = task.get("dance_phrases")
+    if phrases and isinstance(shots, dict):
+        if set(shots) != set(phrases) or any(
+            not isinstance(shots[k], list) or len(shots[k]) != size for k,size in phrases.items()
+        ):
+            raise ContractError(f"shot_count_mismatch: part {part}, expected {count} shots across six phrases")
+        shots = [shot for name in phrases for shot in shots[name]]
+    if not isinstance(shots, list) or len(shots) != count:
+        raise ContractError(f"shot_count_mismatch: part {part}, expected {count} individual shots")
+    english = task["output_language"].casefold() in {"en", "english"}
+    labels = (["Overview", "Reference bindings", "Overall setting", "Shot design"] if english
+              else ["概要", "参考素材绑定", "整体设定", "分镜设计"])
+    lines = []
+    for key, title in zip(("summary", "binding", "setting"), labels):
+        text = _text(segment.get(key, ""))
+        if key == "binding":
+            refs = [b["ref"] for b in task["bindings"] if b.get("part", part) == part
+                    and b["slot"] not in {"first_frame", "last_frame"}]
+            if not refs:
+                continue
+            text = _native_refs(text, task)
+            if not text or any(not re.search(re.escape(ref)+r"(?!\d)", text, re.I) for ref in refs):
+                raise ContractError(f"missing_shot_binding:{part}")
+        if not text:
+            raise ContractError(f"missing_shot_{key}:{part}")
+        lines.append(f"【{title}】{text}")
+    lines.append(f"【{labels[-1]}】")
+    duration = task["durations"][part-1]
+    def stamp(boundary):
+        ticks = (boundary * duration * 10 + count // 2) // count
+        return f"{ticks//600:02d}:{ticks//10%60:02d}.{ticks%10}"
+    seen = set()
+    for i, shot in enumerate(shots, 1):
+        if not isinstance(shot, dict):
+            raise ContractError(f"expected_camera_and_action:{part}:{i}")
+        camera = _text(shot.get("camera")).rstrip(" ,，。:：;；")
+        action = _text(shot.get("action"))
+        if len(camera) < 2 or len(action) < 4:
+            raise ContractError(f"expected_camera_and_action:{part}:{i}")
+        text = camera + (": " if english else "，") + action
+        if "\n" in text or text in seen or _SHOT.search(text) or _TIMELINE.search(text):
+            raise ContractError(f"invalid_or_duplicate_shot:{part}:{i}")
+        seen.add(text)
+        span = "" if duration == -1 else f"{stamp(i-1)}–{stamp(i)} "
+        label = f"Shot {i:02d}: " if english else f"镜头{i:02d}："
+        lines.append(label+span+text)
+    return "\n".join(lines)
+
+
 def prepare_task(values, images, videos, audios, first_frame=None, last_frame=None, source_video=None):
     """Validate one user's task before inference. Result contains no source media or connection credentials."""
     mode = values.get("task_type", "auto")
@@ -408,7 +492,10 @@ def prepare_task(values, images, videos, audios, first_frame=None, last_frame=No
         raise ContractError("unsupported_channel_or_model")
     if ratio not in RATIOS or resolution not in {"480P", "720P", "1080P"}:
         raise ContractError("unsupported_ratio_or_resolution")
-    durations = _durations(values.get("duration_seconds", "auto"))
+    prompt_count = _int(values.get("prompt_count", 0), "prompt_count")
+    if mode == "edit" and prompt_count > 1:
+        raise ContractError("edit_single_prompt_only: 视频编辑只支持一条提示词。")
+    durations = _durations(values.get("duration_seconds", "auto"), 0 if mode == "edit" and prompt_count == 1 else prompt_count)
     warnings = []
     if mode == "edit" or mode.startswith("extend_"):
         if ratio != "adaptive":
@@ -420,7 +507,11 @@ def prepare_task(values, images, videos, audios, first_frame=None, last_frame=No
         durations = [-1]
     selected = _int(values.get("active_part", 1), "active_part")
     if not 1 <= selected <= len(durations):
-        raise ContractError("active_part_out_of_range")
+        raise ContractError(
+            f"active_part_out_of_range: 当前共 {len(durations)} 段，不能输出第 {selected} 段。"
+            f"输出段号请填 1–{len(durations)}；镜头数量请填「每段镜数」。"
+            f" Select part 1–{len(durations)}; use Shots per part for the shot count."
+        )
     if len(durations) > 1:
         warnings.append("multiple_independent_parts_select_one_for_downstream")
     roles = _roles(values.get("media_roles_json"))
@@ -505,12 +596,26 @@ def prepare_task(values, images, videos, audios, first_frame=None, last_frame=No
     quality = values.get("quality_mode","check")
     if quality not in {"off","check","repair"}:
         raise ContractError("unknown_quality_mode")
+    count = _shot_plan(values, prompt, mode, durations)
+    total_chars = _int(values.get("total_chars", 0) or 0, "total_chars")
+    legacy_chars = _int(values.get("target_chars", 0) or 0, "target_chars")
+    if not 0 <= total_chars <= 25000:
+        raise ContractError("total_chars_out_of_range: 0–25000")
+    if total_chars:
+        each, extra = divmod(total_chars, len(durations))
+        if not each:
+            raise ContractError("total_chars_too_small: 总字数至少应达到提示词条数，或设 0 自动。")
+        targets = [each + (i < extra) for i in range(len(durations))]
+    else:
+        targets = [legacy_chars] * len(durations)
     return {"schema_version":"happywan-task/v1", "mode":mode, "prompt":prompt, "bindings":bindings, "quality_mode":quality,
             "settings":settings,"durations":durations,"selected_segment":selected,"warnings":warnings,
             "locked_text":locks, "story_beats":_story_beats(prompt), "constraints":_text(values.get("constraints","")), "output_language":_text(values.get("output_language","")),
             "provided_gloss_terms":_provided_gloss_terms(values,locks),
-            "fixed_shot_count":_int(values.get("fixed_shot_count", values.get("shot_count",0)) or 0,"fixed_shot_count"),
-            "edit_scope":_text(values.get("edit_scope","")), "target_chars":_int(values.get("target_chars",0) or 0,"target_chars"),
+            "fixed_shot_count":count, "shot_list":count >= 3 and mode != "edit",
+            "dance_phrases":_dance_phrases(prompt, count) if mode != "edit" else {},
+            "edit_scope":_text(values.get("edit_scope","")), "target_chars":0 if total_chars else legacy_chars,
+            "total_chars":total_chars, "part_char_targets":targets,
             "postproduction":bool(values.get("include_delivery_plan", values.get("postproduction",False)))}
 
 
@@ -536,15 +641,62 @@ def output_instruction(task):
                     "both_ends":"Plan separate events before and after the source; two-sided output is a creative plan here."}[task["settings"]["extension_direction"]]
         rules.append(relation+" State that temporal relationship in the exported prompt itself. One-way extension describes only the new part. Do not replay the original.")
     if task["fixed_shot_count"] > 0:
-        rules.append(f"Respect the user's fixed shot count {task['fixed_shot_count']}; no added cuts.")
-    if task["target_chars"] > 0:
+        rules.append(f"Respect the user's fixed shot count {task['fixed_shot_count']} in EACH segment; no added cuts.")
+    if task.get("shot_list"):
+        count = task["fixed_shot_count"]
+        example = {"camera":"...", "action":"..."}
+        phrases = task.get("dance_phrases")
+        shots = {k:[example] for k in phrases} if phrases else [example]
+        rules[0] = "Return only JSON " + _dump({"segments":[{"summary":"...", "binding":"...", "setting":"...",
+                                                          "shots":shots, "handoff":""}]})
+        rules.append(f"Each segment MUST contain exactly {count} distinct shots in its shots field. "
+                     "One cut per object. Both camera and action are mandatory for every cut. "
+                     "camera: a short specific framing and angle or camera motion, matched to the visible detail. "
+                     "action: one immediately visible movement with its endpoint and relevant sound cue. "
+                     "Never group shots, use ranges, repeat filler, or number the shots yourself. "
+                     "The renderer adds shot labels and exact timecodes. Use summary for a short premise, binding for each applicable exact reference tag and its specific use (empty if none), "
+                     "setting for location, initial blocking, consistent look, music, ambient sound and action sounds where relevant. "
+                     "Preserve silence if requested. No duration, shot totals, aspect ratio or section headings in the fields. "
+                     "For each shot give precise framing or camera movement and a distinct visible action with a clear endpoint. "
+                     "Carry body position and screen direction through cuts. For dance, build actual linked choreography: weight shifts, footwork, hand paths, eye lines, beat accents, pauses, and a final pose. "
+                     "Use one succinct sentence per shot in the requested language, no numbered prefixes or timestamps.")
+        if task["durations"][0] != -1:
+            # Match the renderer's decisecond quantization, not the part's total.
+            budgets = []
+            for duration in task["durations"]:
+                ticks, remainder = divmod(duration * 10, count)
+                budgets.append(f"{ticks/10:.1f}" + (f"–{(ticks+1)/10:.1f}" if remainder else ""))
+            rules.append("Seconds available per shot in each part, in order: " + ", ".join(budgets)
+                         + ". Only design actions that fit. Split longer movements across adjacent cuts, "
+                         "matching exit and entry positions. Do not write time lengths inside the action text.")
+            if min(task["durations"]) < count:
+                rules.append("For cuts shorter than one second, show one readable instant per cut: "
+                             "one foot landing, one weight transfer or a glance. No multiple spins or flips in one cut. "
+                             "Keep lighting, costume and screen direction consistent. Choose a definite action, not alternatives.")
+        if task["output_language"] == "中文":
+            rules.append("除素材标签、专名和锁定原文外，全程用自然中文。只写可见动作和可听声音，不夹杂英文解释或备选方案。")
+        if phrases:
+            rules.append("For this continuous dance use a shots OBJECT. Keys and REQUIRED lengths of their arrays: "
+                         + _dump(phrases) + ". Keep matching the requested choreography and its music through the entire final chorus. "
+                         "用户明确编排优先。没有另行要求时，每一镜都必须拍到舞者正在做的舞步或动作细节。六个乐句依次是："
+                         "落拍律动、交叉移步、标志性手势副歌、脚步变奏、加速蓄力、末段副歌。"
+                         "每句沿用上句的落脚点或手势，关键动作可跨切，动作和切点要对拍，不机械轮换机位。"
+                         "整体设定先交代站位、固定服装、配乐、环境底声和脚步音效。副歌设计可辨认的标志手势，末段重复并变奏。"
+                         "短镜只写一个动作瞬间，不要多重动作、杂技、搏击或大范围移位。重点写落脚与重心转移，停顿用节拍表示，不写秒数。"
+                         "末段继续跳完整副歌，只有最后一镜收势。禁止提前收尾、走出演播室、休息擦汗、谢幕、空镜、黑屏、幻影。"
+                         "每镜至少交代具体身体部位、方向和重心或节拍变化；表情随动作变化。只写清楚的画面内容，不解释寓意。")
+    if task.get("total_chars"):
+        rules.append(f"Aim for {task['total_chars']} characters TOTAL across the rendered prompts, not per shot. "
+                     f"Per-part character budgets in order: {_dump(task['part_char_targets'])}. "
+                     "Count headings and timecodes, not JSON or handoff metadata. Keep all shots and locked words.")
+    elif task["target_chars"] > 0:
         rules.append(f"Aim for {task['target_chars']} characters per part without truncating locked words.")
     if task["postproduction"]:
         rules.append('Also supply top-level "postproduction" with suggested joins, audio continuity and spoiler-free 16:9/4:3 cover briefs. Plans only; do not claim assets were generated.')
     return "\n".join(rules)
 
 
-def _parse_response(raw, n):
+def _parse_response(raw, n, task=None):
     if not isinstance(raw, str) or not raw.strip():
         raise ContractError("empty_model_response")
     if len(raw) > n * 35000 + 32000:
@@ -554,6 +706,8 @@ def _parse_response(raw, n):
     if fence:
         text = fence.group(1).strip()
     if not text.startswith(("{", "[", "\x60\x60\x60")) and n == 1 and not fence:
+        if task and task.get("shot_list"):
+            raise ContractError("shot_count_mismatch: expected individual shots, not a summary")
         return [{"prompt":text, "handoff":""}], {}
     try:
         data = _strict_json(text)
@@ -565,6 +719,9 @@ def _parse_response(raw, n):
         raise ContractError(f"segment_count_mismatch: expected {n}, received {len(data['segments'])}")
     rows = []
     for i, seg in enumerate(data["segments"], 1):
+        if task and task.get("shot_list"):
+            text = _shot_prompt(task, seg, i)
+            seg = {"prompt":text, "handoff":seg.get("handoff","")}
         if not isinstance(seg, dict) or not isinstance(seg.get("prompt"), str) or not seg["prompt"].strip():
             raise ContractError(f"missing_segment_prompt:{i}")
         if not isinstance(seg.get("handoff", ""), str):
@@ -834,7 +991,7 @@ def _issues(task, rows):
             warnings.append(f"start_independent_part_at_zero:{i}")
         if len(rows)>1 and i<len(rows) and not row["handoff"]:
             warnings.append(f"missing_handoff_for_next_part:{i}")
-        target = task.get("target_chars",0)
+        target = task["part_char_targets"][i-1] if task.get("part_char_targets") else task.get("target_chars",0)
         if target and (len(body)<target*.45 or len(body)>target*2):
             warnings.append(f"soft_target_length_mismatch:{i}")
         for k,num,_ in _tags(syntax):
@@ -907,7 +1064,7 @@ def _public(value, depth=0):
 
 
 def _checked(task, raw):
-    rows, post = _parse_response(raw, len(task["durations"]))
+    rows, post = _parse_response(raw, len(task["durations"]), task)
     for row in rows:
         if re.search(r"\b(?:sk-|hf_|ghp_)[A-Za-z0-9_-]{16,}|\bBearer\s+[A-Za-z0-9_.-]{12,}|data:[^;\s]+;base64,|[?&](?:x-amz-signature|x-oss-signature|signature|access_token)=[^\s&]{8,}",row["prompt"]+"\n"+row["handoff"],re.I):
             raise ContractError("model_output_contains_credential_or_encoded_media")
@@ -964,6 +1121,13 @@ def build_outputs(task, raw: str, diagnostics=None):
               "active_part":selected, "segment_count":len(rows), "errors":[], "warnings":list(dict.fromkeys(warnings+(
                   [x for x in diag["warnings"] if isinstance(x,str)] if isinstance(diag.get("warnings"),list) else []))),
               "downstream_video_submitted":False}
+    if task.get("total_chars"):
+        report["total_chars_target"] = task["total_chars"]
+        report["part_char_targets"] = task["part_char_targets"]
+        report["actual_prompt_chars"] = sum(len(row["prompt"]) for row in rows)
+    if task.get("shot_list"):
+        report["shots_per_part"] = task["fixed_shot_count"]
+        report["timing_policy"] = "equal_decisecond_boundaries" if task["durations"][0] != -1 else "no_fixed_times"
     return (rows[selected-1]["prompt"], _dump(task["settings"]),
             _dump({"schema_version":"happywan-media-bindings/v1", "bindings":bindings}),
             _dump(segment_data), _dump(report))

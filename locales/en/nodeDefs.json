@@ -263,8 +263,14 @@
       "duration_seconds": {
         "name": "Total seconds (−1: auto; over 45: split)"
       },
+      "total_chars": {
+        "name": "Total prompt characters (0: auto)"
+      },
+      "prompt_count": {
+        "name": "Prompt count (0: auto split)"
+      },
       "active_part": {
-        "name": "Part to export"
+        "name": "Part to export (not shots)"
       },
       "output_language": {
         "name": "Prompt language"
@@ -321,13 +327,13 @@
         "name": "Downstream video seed"
       },
       "shot_count": {
-        "name": "Shots per part (0: auto)"
+        "name": "SHOTS per part (0: auto)"
       },
       "rewrite_mode": {
         "name": "Rewrite scope"
       },
       "target_chars": {
-        "name": "Target characters per part (0: auto)"
+        "name": "Characters per part (when total is 0)"
       },
       "system_prompt": {
         "name": "Additional system instructions"
