@@ -135,6 +135,8 @@ API 模式选 **Strata 本地服务（桥接）**，使用已经启动的 Strata
 
 ## 独立 Qwen4 本地多模态节点
 
+**v1.46.1 路径修复**：其他插件覆盖目录后，本地 GGUF 节点也会从 ComfyUI 的 `extra_model_paths.yaml` 和 `--extra-model-paths-config` 指定的配置中补回 `LLM`、`clip_vision` 搜索路径。若同时使用 [ComfyUI-llama-cpp_T8](https://github.com/T8mars/ComfyUI-llama-cpp_T8)，请一并升级到 v1.3.2 或更高版本。重启 ComfyUI 并刷新页面后重新选择主模型，视觉投影器可选 AUTO；不必复制模型或创建目录链接。
+
 要直接用 Qwen4 对话、读图或分析视频画面，请添加 **Qwen4 GGUF 本地多模态（T8）**，而不是 Qwen Image 2.1。它直出回答文本和运行报告，不套图像增强规则；最多接四张图片和一个只采样画面的视频。原有增强节点仍可在各自的「本地 GGUF」渠道或通过共享 `T8 LLM Provider Config` 选用 Qwen4，保持原本的提示词协议。
 
 **系统提示词和用户提示词可以同时输入**：在主界面填「用户提示词」，展开「高级」填可选的「系统提示词」。例如系统提示词填「始终用简体中文，按三点回答」，用户提示词填「比较参考图 1 和参考图 2」。两个输入分别作为 `system` 和 `user` 消息发送，不会拼接；也可以各自连接上游 `STRING`。系统提示词留空时，不附加系统消息。

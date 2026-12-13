@@ -5,6 +5,11 @@ Semantic Versioning and match the versions published to the Comfy Registry.
 
 ## [Unreleased]
 
+## [1.46.1] - 2026-12-13
+
+- Restore local GGUF and mmproj discovery when another extension overwrites ComfyUI's registered folders. The catalog reads only configured LLM and clip_vision paths, including extra startup YAML files, without re-registering unrelated folders.
+- Keep existing Qwen4 pairing rules, node IDs, widget order and default model directories unchanged.
+
 ## [1.46.0] - 2026-12-12
 
 - Add `HappyWanPromptEnhancerT8`, a prompt-only HappyWan node for text, references, keyframes, targeted edits and single-source extension. It returns one selected prompt plus settings, bindings, independent segments and a diagnostic report.

@@ -92,6 +92,53 @@ class Qwen4CatalogTests(unittest.TestCase):
         self.assertEqual(catalog.resolve_gguf_path(OPEN, label="model"), self.external / OPEN)
         self.assertEqual(catalog.recommended_projector(OPEN).path, str(self.vision / OPEN_PROJ))
 
+    def test_recover_overwritten_llm_and_vision_without_replaying_global_config(self):
+        folders = sys.modules["folder_paths"]
+        folders.__file__ = str(self.base / "folder_paths.py")
+        folders.folder_names_and_paths["LLM"] = ([str(self.llm)], [".gguf"])
+        del folders.folder_names_and_paths["clip_vision"]
+        (self.base / "extra_model_paths.yaml").write_text(
+            "store:\n  base_path: external\n  LLM: |\n    first\n    second\n"
+            "  clip_vision: vision\n  checkpoints: unrelated\n", encoding="utf-8")
+        write_gguf(self.external / "second" / AD)
+        write_gguf(self.external / "first" / OPEN)
+        write_gguf(self.external / "vision" / AD_PROJ, True, name="Qwen4-35B-A3B")
+        write_gguf(self.external / "unrelated" / "ignored.gguf")
+        with patch.object(catalog, "_extra_path_configs", return_value=[self.base / "extra_model_paths.yaml"]):
+            catalog.scan_gguf_catalog(refresh=True)
+            self.assertEqual(set(catalog.model_options()), {OPEN, AD})
+            self.assertEqual(catalog.resolve_gguf_path(AD, label="model"), self.external / "second" / AD)
+            self.assertEqual(catalog.resolve_projector_path(catalog.AUTO_MMPROJ, model_identifier=AD),
+                             self.external / "vision" / AD_PROJ)
+        self.assertEqual(folders.get_folder_paths("LLM"), [str(self.llm)])
+        self.assertNotIn("clip_vision", folders.folder_names_and_paths)
+
+    def test_llm_registration_does_not_widen_other_categories(self):
+        folders = sys.modules["folder_paths"]
+        shared = {".safetensors"}
+        folders.folder_names_and_paths["LLM"] = ([str(self.external)], shared)
+        folders.folder_names_and_paths["clip_vision"] = ([str(self.vision)], shared)
+        self.assertEqual(catalog._registered_model_roots(), (self.external, self.llm))
+        self.assertIn(".gguf", folders.folder_names_and_paths["LLM"][1])
+        self.assertEqual(shared, {".safetensors"})
+
+    def test_startup_yaml_files_default_priority_dedup_and_refresh(self):
+        folders = sys.modules["folder_paths"]
+        folders.__file__ = str(self.base / "folder_paths.py")
+        default = self.base / "extra_model_paths.yaml"
+        default.write_text("broken: [", encoding="utf-8")
+        config = self.base / "nested" / "custom.yaml"
+        config.parent.mkdir()
+        config.write_text("one:\n  is_default: true\n  LLM: |\n    preferred\n    ../LLM\n", encoding="utf-8")
+        cli = SimpleNamespace(args=SimpleNamespace(extra_model_paths_config=[[str(config)]]))
+        with patch.dict(sys.modules, {"comfy.cli_args": cli}):
+            self.assertEqual(catalog._extra_path_configs(folders), [default, config])
+            self.assertEqual(catalog._registered_model_roots(),
+                             (config.parent / "preferred", self.llm, self.external))
+            config.write_text("two:\n  LLM: backup\n", encoding="utf-8")
+            self.assertEqual(catalog._registered_model_roots(),
+                             (self.llm, self.external, config.parent / "backup"))
+
     def test_missing_source_pair_never_falls_back_to_other_distribution(self):
         self.populate(self.vision)
         (self.vision / AD_PROJ).unlink()

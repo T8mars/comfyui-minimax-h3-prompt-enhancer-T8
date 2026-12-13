@@ -90,6 +90,75 @@ def legacy_qwen_model_directory() -> Path:
     return (_models_root() / LEGACY_QWEN_SUBDIRECTORY).resolve()
 
 
+def _extra_path_configs(folder_paths: Any) -> list[Path]:
+    """Only use ComfyUI's own startup files, never workflow-supplied paths."""
+    module_file = getattr(folder_paths, "__file__", None)
+    if not module_file:
+        return []
+    configs = [Path(module_file).resolve().with_name("extra_model_paths.yaml")]
+    try:
+        from comfy.cli_args import args
+    except ImportError:
+        return configs
+    for group in getattr(args, "extra_model_paths_config", None) or ():
+        configs.extend(Path(value).absolute() for value in group)
+    return configs
+
+
+@functools.lru_cache(maxsize=16)
+def _configured_roots(config: Path, mtime_ns: int, size: int) -> tuple[tuple[str, Path, bool], ...]:
+    # Cache by file identity and revision, not just the filename.
+    import yaml
+
+    try:
+        data = yaml.safe_load(config.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, yaml.YAMLError):
+        return ()
+    if not isinstance(data, dict):
+        return ()
+    entries = []
+    for block in data.values():
+        if not isinstance(block, dict):
+            continue
+        base = block.get("base_path", "")
+        if not isinstance(base, str):
+            continue
+        base_dir = config.parent / os.path.expandvars(os.path.expanduser(base))
+        for category in (MODEL_CATEGORY, PROJECTOR_CATEGORY):
+            values = block.get(category)
+            if not isinstance(values, str):
+                continue
+            for value in values.splitlines():
+                if value.strip():
+                    entries.append((category, base_dir / value, bool(block.get("is_default"))))
+    return tuple(entries)
+
+
+def _with_configured_roots(folder_paths: Any, category: str, roots: list[Path]) -> list[Path]:
+    # Other extensions sometimes replace an entire category after ComfyUI has
+    # loaded its YAML. Recover missing roots locally without replaying global
+    # registration or changing the ordering of the surviving live paths.
+    for config in _extra_path_configs(folder_paths):
+        try:
+            stat = config.stat()
+            entries = _configured_roots(config, stat.st_mtime_ns, stat.st_size)
+        except OSError:
+            continue
+        for key, path, is_default in entries:
+            if key != category:
+                continue
+            try:
+                path = path.resolve()
+            except (OSError, RuntimeError, ValueError):
+                continue
+            if path not in roots:
+                if is_default:
+                    roots.insert(0, path)
+                else:
+                    roots.append(path)
+    return roots
+
+
 def _registered_model_roots() -> tuple[Path, ...]:
     default_root = llm_model_directory()
     roots: list[Path] = [default_root]
@@ -105,9 +174,13 @@ def _registered_model_roots() -> tuple[Path, ...]:
             paths, extensions = folder_paths.folder_names_and_paths[MODEL_CATEGORY]
             if str(default_root) not in paths:
                 paths.append(str(default_root))
-            if hasattr(extensions, "add"):
-                extensions.add(GGUF_SUFFIX)
+            if GGUF_SUFFIX not in extensions:
+                # Do not mutate extension sets shared with unrelated model types.
+                folder_paths.folder_names_and_paths[MODEL_CATEGORY] = (
+                    paths, set(extensions).union({GGUF_SUFFIX})
+                )
         roots = [Path(value).resolve() for value in folder_paths.get_folder_paths(MODEL_CATEGORY)]
+        roots = _with_configured_roots(folder_paths, MODEL_CATEGORY, roots)
     except (ImportError, AttributeError, KeyError, TypeError, ValueError):
         pass
     result: list[Path] = []
@@ -123,7 +196,9 @@ def _registered_projector_roots() -> tuple[Path, ...]:
     try:
         import folder_paths
 
-        roots.extend(Path(value).resolve() for value in folder_paths.get_folder_paths(PROJECTOR_CATEGORY))
+        if PROJECTOR_CATEGORY in folder_paths.folder_names_and_paths:
+            roots.extend(Path(value).resolve() for value in folder_paths.get_folder_paths(PROJECTOR_CATEGORY))
+        roots = _with_configured_roots(folder_paths, PROJECTOR_CATEGORY, roots)
     except (ImportError, AttributeError, KeyError, TypeError, ValueError):
         pass
     return tuple(dict.fromkeys(roots))

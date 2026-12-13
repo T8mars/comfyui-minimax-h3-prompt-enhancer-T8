@@ -135,6 +135,8 @@ For an edit, connect the source clip, select `edit`, and specify the change and 
 
 ## Standalone local Qwen4 multimodal node
 
+**v1.46.1 path fix:** Local GGUF nodes recover missing `LLM` and `clip_vision` roots from ComfyUI's `extra_model_paths.yaml` and `--extra-model-paths-config` files if another extension overwrites them. If installed, update [ComfyUI-llama-cpp_T8](https://github.com/T8mars/ComfyUI-llama-cpp_T8) to v1.3.2 or later too. Restart ComfyUI, refresh the browser and reselect the model. AUTO projector matching works without moving or linking the weights.
+
 Use **Qwen4 GGUF Local Multimodal (T8)** for direct local Qwen4 chat, image understanding, or sampled video analysis. It returns answer text and a run report without applying the Qwen Image 2.1 enhancer template. Existing LLM-powered enhancers continue to support Qwen4 via their Local GGUF selector or shared `T8 LLM Provider Config`, with their original contracts intact.
 
 **System and user prompts can be used together.** Set **User prompt** on the node and the optional **System prompt** under **Advanced**. Both accept upstream `STRING` links and are passed as separate `system` and `user` messages. A blank system prompt sends no system message.
