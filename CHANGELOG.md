@@ -5,6 +5,10 @@ Semantic Versioning and match the versions published to the Comfy Registry.
 
 ## [Unreleased]
 
+## [1.47.1] - 2026-12-13
+
+- Explain HappyWan prompt count, part selection and shots per part in both READMEs and the wiring guide. Compare one 45-second prompt with three 15-second prompts for the same 60-shot plan. Documentation only; no runtime or workflow changes.
+
 ## [1.47.0] - 2026-12-13
 
 - Place SHOTS and total prompt characters directly under duration. Split the optional total character target across prompts while preserving legacy per-part targets and saved order.
