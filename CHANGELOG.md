@@ -5,6 +5,12 @@ Semantic Versioning and match the versions published to the Comfy Registry.
 
 ## [Unreleased]
 
+## [1.47.2] - 2026-12-13
+
+- Fix the MiniMax H3 video prompt enhancer's local GGUF controls. Selecting GGUF now shows the model and vision projector immediately below API mode. Expand the inline settings there instead of using a second switch at the node footer.
+- Hide inactive Vue controls without adding disconnected sockets. Keep the 38-value workflow order and support existing 31-value workflows.
+- Fix local output-token rounding in the H3 widget: 4096 now stays 4096 instead of snapping to 4352.
+
 ## [1.47.1] - 2026-12-13
 
 - Explain HappyWan prompt count, part selection and shots per part in both READMEs and the wiring guide. Compare one 45-second prompt with three 15-second prompts for the same 60-shot plan. Documentation only; no runtime or workflow changes.

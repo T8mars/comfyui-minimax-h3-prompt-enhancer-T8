@@ -311,7 +311,7 @@ Restart ComfyUI after installation. If the frontend still shows an older node la
 2. Enter a basic idea in the video concept/prompt field.
 3. Select the generation type, duration, shot count, rewrite mode, output language, core Skill protocol, and optional official or T8 template. The H3 duration field accepts any positive whole number of seconds; the node imposes no maximum, although downstream generators may still do so.
 4. Connect the images or videos required by I2VA, FL2VA, L2VA, Ref2VA or Hybrid.
-5. Supply the selected cloud provider's API key, or choose local GGUF mode without a key.
+5. Supply the selected cloud provider's API key, or choose local GGUF mode without a key. Starting in v1.47.2, the model and vision projector (AUTO supported) appear directly below **API mode**. Expand **GGUF 高级设置 / Advanced** there to change context, output tokens and other local settings. If the old layout persists after updating, press Ctrl + F5.
 6. Click the run button at the bottom of the node.
 7. Read the final `STRING` from `enhanced_prompt`.
 

@@ -142,6 +142,8 @@ const LOCAL_WIDGET_DEFAULTS = {
 
 
 function setWidgetVisible(widget, visible) {
+    // A linked conversion belongs to the host, not this visibility toggle.
+    if (widget.origType && widget.type?.startsWith("converted-widget")) return;
     if (!("t8OriginalType" in widget)) {
         widget.t8OriginalType = widget.type;
         widget.t8OriginalComputeSize = widget.computeSize;
@@ -149,7 +151,8 @@ function setWidgetVisible(widget, visible) {
         widget.t8OriginalHidden = Boolean(widget.hidden);
     }
 
-    widget.type = visible ? widget.t8OriginalType : "converted-widget";
+    // Vue renders converted-widget as a socket, even for a hidden combo.
+    if (!widget.visibility) widget.type = visible ? widget.t8OriginalType : "converted-widget";
     widget.computeSize = visible ? widget.t8OriginalComputeSize : () => [0, -4];
     widget.hidden = visible ? widget.t8OriginalHidden : true;
     if (widget.element) {
@@ -243,23 +246,60 @@ function addMvPresetBehavior(node, presetWidget, promptWidget, referenceContextW
 }
 
 
-function addAdvancedToggle(node, widgets) {
-    let expanded = false;
-    for (const widget of widgets) setWidgetVisible(widget, expanded);
+// Modern LiteGraph tracks the canvas and the Vue/panel tiers separately.
+function useInlineVisibility(widget) {
+    widget.advanced = false;
+    if (widget.options?.advanced) widget.options.advanced = false;
+}
 
+
+function addAdvancedToggle(node, widgets, modeWidget, localWidgets) {
+    let expanded = false;
+    const selectors = localWidgets.filter((w) => w.name === "local_model" || w.name === "local_mmproj");
+    const tuning = localWidgets.filter((w) => !selectors.includes(w));
+    // One in-node switch owns these rows, not a second fold at the node footer.
+    for (const widget of [...localWidgets, ...widgets]) useInlineVisibility(widget);
+    // Vue snaps numeric edits relative to min. With 256 + n*1024 a typed
+    // 4096 became 4352. Keep the existing minimum and allow both grids.
+    const tokens = tuning.find((w) => w.name === "local_max_tokens")?.options;
+    if (tokens?.min === 256 && (tokens.step2 === 1024 || tokens.step === 10240)) {
+        tokens.step2 = 256;
+        tokens.step = 2560;
+    }
     const toggle = node.addWidget(
         "button",
         "⚙️ 高级选项（可选）",
         "展开",
         () => {
             expanded = !expanded;
-            for (const widget of widgets) setWidgetVisible(widget, expanded);
-            toggle.value = expanded ? "收起" : "展开";
+            update();
             resizeNode(node);
         },
         { serialize: false },
     );
     toggle.serializeValue = () => undefined;
+
+    // Only change display order. Keep the original widget instances and the
+    // published 38-value save layout in SERIALIZED_WIDGET_NAMES.
+    if (modeWidget) {
+        const cloud = node.widgets.filter((w) =>
+            ["ai_workshop_model", "custom_model", "openai_base_url", "openai_video_urls"].includes(w.name));
+        const group = [...selectors, ...cloud, toggle, ...tuning, ...widgets];
+        const rest = node.widgets.filter((w) => !group.includes(w));
+        rest.splice(rest.indexOf(modeWidget) + 1, 0, ...group);
+        node.widgets.splice(0, node.widgets.length, ...rest);
+    }
+    const update = (mode = modeWidget?.value) => {
+        const local = isLocalApiMode(mode);
+        const label = local ? "GGUF 高级设置 / Advanced" : "⚙️ 高级选项（可选）";
+        toggle.label = (expanded ? "▼ " : "▶ ") + label;
+        toggle.value = expanded ? "收起" : "展开";
+        for (const widget of selectors) setWidgetVisible(widget, local);
+        for (const widget of tuning) setWidgetVisible(widget, local && expanded);
+        for (const widget of widgets) setWidgetVisible(widget, expanded);
+    };
+    node.t8UpdateAdvanced = update;
+    update();
 }
 
 
@@ -281,7 +321,7 @@ function addReferenceTemplateBehavior(node, modeWidget, templateWidget) {
 }
 
 
-function addApiModeBehavior(node, modeWidget, baseUrlWidget, videoUrlsWidget, modelWidget, customModelWidget, localWidgets) {
+function addApiModeBehavior(node, modeWidget, baseUrlWidget, videoUrlsWidget, modelWidget, customModelWidget) {
     const updateModel = () => {
         const workshop = modeWidget.value === AI_WORKSHOP_API_MODE;
         const compatible = modeWidget.value === OPENAI_API_MODE;
@@ -305,7 +345,7 @@ function addApiModeBehavior(node, modeWidget, baseUrlWidget, videoUrlsWidget, mo
         videoUrlsWidget.label = "视频素材 URL（可选，每行一个）";
         setWidgetVisible(baseUrlWidget, compatible);
         setWidgetVisible(videoUrlsWidget, compatible);
-        for (const widget of localWidgets || []) setWidgetVisible(widget, local);
+        node.t8UpdateAdvanced(mode);
         updateModel();
         if (node.t8SignUpWidget) {
             setWidgetVisible(node.t8SignUpWidget, !compatible && !local);
@@ -619,10 +659,12 @@ app.registerExtension({
             if (promptModeWidget && referenceTemplateWidget) {
                 addReferenceTemplateBehavior(this, promptModeWidget, referenceTemplateWidget);
             }
+            const advancedWidgets = [referenceContextWidget, constraintsWidget].filter(Boolean);
+            addAdvancedToggle(this, advancedWidgets, apiModeWidget, localWidgets);
             if (apiModeWidget && openaiBaseUrlWidget && openaiVideoUrlsWidget && aiWorkshopModelWidget && customModelWidget) {
                 addApiModeBehavior(
                     this, apiModeWidget, openaiBaseUrlWidget, openaiVideoUrlsWidget,
-                    aiWorkshopModelWidget, customModelWidget, localWidgets,
+                    aiWorkshopModelWidget, customModelWidget,
                 );
             }
             if (creativePresetWidget && promptWidget) {
@@ -683,9 +725,6 @@ app.registerExtension({
             addOfficialPresetUI(this, creativePresetWidget, promptWidget, () => resizeNode(this));
             addCaseTemplateUI(this, caseTemplateWidget, promptWidget, () => resizeNode(this));
 
-            const advancedWidgets = [referenceContextWidget, constraintsWidget].filter(Boolean);
-            if (advancedWidgets.length) addAdvancedToggle(this, advancedWidgets);
-
             if (apiKeyWidget) addApiKeyWidget(this, apiKeyWidget, apiModeWidget);
 
             const capabilityWidget = this.addWidget(
@@ -712,6 +751,18 @@ app.registerExtension({
                     this.t8CommitApiKey?.();
                 },
             });
+
+            // The two internal recovery fields stay suppressed. They must not
+            // be the sole reason for an empty Show advanced inputs footer.
+            for (const widget of this.widgets || []) {
+                if (widget.hidden && ["recovery_slot", "recovery_action"].includes(widget.name)) {
+                    useInlineVisibility(widget);
+                    if (widget.visibility && widget.t8RecoveryOriginalType) {
+                        widget.type = widget.t8RecoveryOriginalType;
+                        widget.hidden = true;
+                    }
+                }
+            }
 
             let queuing = false;
             const runWidget = this.addWidget(

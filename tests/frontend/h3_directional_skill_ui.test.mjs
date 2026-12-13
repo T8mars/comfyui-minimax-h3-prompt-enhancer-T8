@@ -326,6 +326,7 @@ async function enhancerHarness(filename, target, { realNormalizer = false } = {}
         names,
         defaults: context.fixture.defaults,
         fixture: context.fixture,
+        ui: context,
         configure(values, { beforeFrames } = {}) {
             const node = new TestNode();
             node.onConfigure({ widgets_values: values });
@@ -338,6 +339,71 @@ async function enhancerHarness(filename, target, { realNormalizer = false } = {}
         values(node) { return Object.fromEntries(node.widgets.map((widget) => [widget.name, widget.value])); },
     };
 }
+
+test("H3 GGUF selectors and inline settings do not depend on the native Advanced footer", async () => {
+    const h = await enhancerHarness("minimax_h3_prompt_enhancer.js", "h3");
+    const node = h.configure(sampleValues(h.names));
+    const get = name => node.widgets.find(w => w.name === name);
+    const mode = get("api_mode");
+    const local = node.widgets.filter(w => w.name.startsWith("local_"));
+    const extras = [get("reference_context"), get("constraints")];
+    for (const w of node.widgets) {
+        // LiteGraph's canvas and Vue surface have separate advanced flags.
+        const advanced = local.includes(w) || extras.includes(w);
+        Object.assign(w, { type: "combo", visibility: {}, advanced, options: { advanced } });
+    }
+    node.addWidget = (type, name, value, callback, options) => {
+        const w = { type, name, value, callback, options };
+        node.widgets.push(w);
+        return w;
+    };
+    Object.assign(get("local_max_tokens").options, { min: 256, step2: 1024, step: 10240 });
+    h.ui.requestAnimationFrame = callback => callback();
+    node.size = [600, 800];
+    node.computeSize = () => node.size;
+    node.setSize = node.setDirtyCanvas = () => {};
+    h.ui.addAdvancedToggle(node, extras, mode, local);
+    h.ui.addApiModeBehavior(node, mode, get("openai_base_url"), get("openai_video_urls"),
+        get("ai_workshop_model"), get("custom_model"));
+    const select = value => { mode.value = value; mode.callback(value); };
+    const visible = w => !w.hidden && !w.advanced && !w.options.advanced;
+    const toggle = node.widgets.find(w => w.type === "button");
+    assert.equal(toggle.options.serialize, false);
+    assert.equal(local.some(visible), false);
+    const gguf = "本地 GGUF（llama.cpp / Qwen，离线）";
+    select(gguf);
+    const rows = node.widgets.filter(visible);
+    const start = rows.indexOf(mode) + 1;
+    assert.deepEqual(rows.slice(start, start + 3), [get("local_model"), get("local_mmproj"), toggle]);
+    assert.equal(local.filter(visible).length, 2);
+    assert.equal(get("ai_workshop_model").type, "combo", "hidden Vue combos are not sockets");
+    assert.equal(get("ai_workshop_model").hidden, true);
+    toggle.callback();
+    assert.equal(local.filter(visible).length, 9);
+    assert.ok(extras.every(visible));
+    const tokens = get("local_max_tokens").options;
+    assert.equal((4096 - tokens.min) % tokens.step2, 0);
+    assert.equal(tokens.step / 10, tokens.step2);
+    get("local_context_size").value = 24576;
+    select("贞贞的AI工坊（图片/视频）");
+    assert.ok(visible(get("ai_workshop_model")));
+    assert.equal(local.some(visible), false);
+    select("本地 Qwen3.8-27B（GGUF，离线）");
+    assert.ok(local.every(visible));
+    toggle.callback();
+    select(gguf);
+    assert.equal(local.filter(visible).length, 2);
+    assert.equal(extras.some(visible), false);
+    const saved = {};
+    node.onSerialize(saved);
+    assert.equal(saved.widgets_values.length, 38);
+    assert.deepEqual([...saved.widgets_values.slice(22, 25)], ["test-model.gguf", "test-projector.gguf", 24576]);
+    const values = h.values(h.configure(saved.widgets_values));
+    assert.equal(values.api_mode, gguf);
+    assert.equal(values.local_model, "test-model.gguf");
+    assert.equal(values.local_mmproj, "test-projector.gguf");
+    assert.equal(values.local_context_size, 24576);
+});
 
 test("H3 targets above 1000 survive runtime reordering and 38-field save/reload", async () => {
     const harness = await enhancerHarness("minimax_h3_prompt_enhancer.js", "h3", { realNormalizer: true });
