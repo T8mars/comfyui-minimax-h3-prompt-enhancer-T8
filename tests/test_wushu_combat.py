@@ -21,6 +21,7 @@ from strata_baseline_projection import project_strata_guard, project_strata_ui
 from speech_baseline_projection import project_speech_signature, project_speech_schema
 from h3_length_baseline_projection import allow_h3_target_ceiling_fix
 from cloud_route_baseline_projection import project_cloud_route_ast
+from h3_recheck_baseline_projection import project_h3_recheck
 from test_directional_skills import GIT_ROOT, ROOT, execute_inputs, h3, h3_args, sd, sd_args
 from test_zhenzhen_pov import OfflineGuards
 from combat_camera import CAMERA_STRONG, build_combat_camera_config
@@ -159,7 +160,10 @@ class WushuIntegrationTests(OfflineGuards, unittest.TestCase):
                                       (sd, "seedance20.py", {"_build_messages", "enhance_seedance20_prompt"})):
             previous_source = allow_h3_target_ceiling_fix(frozen_bytes(path)) if path == "nodes.py" else frozen_bytes(path)
             previous = ast.parse(previous_source)
-            current = project_cloud_route_ast(ast.parse((ROOT / path).read_text(encoding="utf-8")))
+            current_source = (ROOT / path).read_text(encoding="utf-8")
+            if path == "nodes.py":
+                current_source = project_h3_recheck(current_source)
+            current = project_cloud_route_ast(ast.parse(current_source))
             current_by_name = {node.name: node for node in current.body if isinstance(node, (ast.FunctionDef, ast.ClassDef))}
             for old_node in previous.body:
                 if isinstance(old_node, ast.FunctionDef) and old_node.name not in allowed:

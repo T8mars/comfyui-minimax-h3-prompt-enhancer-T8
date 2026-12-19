@@ -1,4 +1,5 @@
-import { syncNamedWidgetSerialization, bindOpenAIProviderPersistence, commitOpenAIProviderState } from "./widget_state.mjs";
+import { resolveProviderLink } from "./h3_provider_link.mjs";
+import { alignLinkedWidgets, visitLinkedWidgets, LOCAL_WIDGET_DEFAULTS, syncNamedWidgetSerialization, bindOpenAIProviderPersistence, commitOpenAIProviderState } from "./widget_state.mjs";
 import { newRecoverySlot, RECOVERY_SLOT_PROPERTY } from "./completion_recovery_core.mjs";
 
 export const ID = "MiniMaxH3ImagePromptEnhancerT8";
@@ -16,7 +17,7 @@ const ENUMS = { task_type: [T2I, EDIT], api_mode: MODES, recovery_action: ["norm
 const PROVIDER_MODES = { "Seedance NZ": MODES[0], "T8 AI Workshop": MODES[1], "OpenAI Compatible": MODES[2],
     "Local Qwen": MODES[3], Strata: MODES[4] };
 const widget = (node, name) => node.widgets?.find(w => w.name === name);
-const linked = (node, name) => node.inputs?.some(i => (i.name === name || i.widget?.name === name) && i.link != null);
+const linked = (node, name) => Array.isArray(node.inputs) && node.inputs.some(i => i?.link != null && (i.name === name || i.widget?.name === name));
 
 function graphTree(root) {
     const graphs = new Set(), pending = [root];
@@ -58,19 +59,55 @@ export function ensureAcrossGraphs(node, root) {
     }
 }
 
+function fitsImage(name, value) {
+    if (Object.hasOwn(NUMBERS, name)) return Number.isSafeInteger(value) && value >= 0;
+    return typeof value === "string" && (!ENUMS[name] || ENUMS[name].includes(value));
+}
+
 function checkedValues(raw, data) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
     const map = new Map();
     for (const name of NAMES) {
         if (!Object.hasOwn(raw, name)) return null;
         let value = raw[name];
-        if (value === null && linked(data, name)) value = Object.hasOwn(NUMBERS, name) ? NUMBERS[name]
-            : name === "aspect_ratio" ? "auto" : ENUMS[name]?.[0] ?? "";
-        if (Object.hasOwn(NUMBERS, name) ? !Number.isSafeInteger(value) || value < 0 : typeof value !== "string") return null;
-        if (ENUMS[name] && !ENUMS[name].includes(value)) return null;
+        if (value === null && linked(data, name)) value = name === "aspect_ratio" ? "auto"
+            : NUMBERS[name] ?? LOCAL_WIDGET_DEFAULTS[name] ?? ENUMS[name]?.[0] ?? "";
+        if (!fitsImage(name, value)) return null;
         map.set(name, value);
     }
     return map;
+}
+
+// Compact exports can omit linked widgets. Never infer a missing URL,
+// custom cloud model or recovery field among adjacent free-text values.
+function linkedImageValues(data, literals) {
+    const raw = data?.widgets_values;
+    if (!Array.isArray(raw) || !Array.isArray(data.inputs) || raw.length > NAMES.length
+        || (raw.length === NAMES.length && !raw.includes(null))) return;
+    const pins = new Map();
+    for (const input of data.inputs) {
+        const name = input?.widget?.name || input?.name;
+        if (input?.link != null && NAMES.includes(name) &&
+            !["custom_model", "openai_base_url", "recovery_slot", "recovery_action"].includes(name)) {
+            pins.set(name, input.link);
+        }
+    }
+    if (!pins.size) return;
+    const row = alignLinkedWidgets(NAMES, raw, pins, fitsImage);
+    if (!row) return;
+    return Object.fromEntries(NAMES.map((name, i) => {
+        const literal = literals?.get(pins.get(name));
+        return [name, row[i] === null && fitsImage(name, literal) ? literal : row[i]];
+    }));
+}
+
+export function restoreImageLinks(data) {
+    visitLinkedWidgets(data, ID, (saved, literals) => {
+        const row = linkedImageValues(saved, literals);
+        if (!row) return;
+        const values = checkedValues(row, saved);
+        if (values) saved.widgets_values = NAMES.map(name => values.get(name));
+    });
 }
 
 function valuesFrom(data) {
@@ -81,7 +118,7 @@ function valuesFrom(data) {
         const values = checkedValues(raw, data);
         if (values) return values;
     }
-    return null;
+    return checkedValues(linkedImageValues(data), data);
 }
 
 export function configure(node, data, original, args) {
@@ -124,28 +161,22 @@ export function serialize(node, data) {
 }
 
 export function linkedProvider(node) {
-    let id = node.inputs?.find(i => i.name === "provider_config")?.link;
-    const seen = new Set();
-    while (id != null && !seen.has(id) && seen.size < 128) {
-        seen.add(id);
-        const link = node.graph?.links?.get?.(id) || node.graph?.links?.[id];
-        const source = node.graph?.getNodeById?.(link?.origin_id);
-        if (!source) break;
-        if ([source.type, source.comfyClass].includes("Reroute")) { id = source.inputs?.[0]?.link; continue; }
-        return source;
-    }
-    return null;
+    return resolveProviderLink(node).source || null;
+}
+
+function providerState(node) {
+    const { choice, fallback } = resolveProviderLink(node);
+    const selected = Object.hasOwn(PROVIDER_MODES, choice) ? PROVIDER_MODES[choice] : null;
+    const mode = selected || widget(node, "api_mode")?.value || MODES[0];
+    return { mode, label: fallback || selected ? mode : "共享配置（执行时确定）/ Shared config at execution" };
 }
 
 export function effectiveMode(node) {
-    const choice = widget(linkedProvider(node) || {}, "provider")?.value;
-    return PROVIDER_MODES[choice] || widget(node, "api_mode")?.value || MODES[0];
+    return providerState(node).mode;
 }
 
 export function providerLabel(node) {
-    const connected = node.inputs?.some(input => input.name === "provider_config" && input.link != null);
-    const choice = widget(linkedProvider(node) || {}, "provider")?.value;
-    return connected && !PROVIDER_MODES[choice] ? "共享配置（执行时确定）/ Shared config at execution" : effectiveMode(node);
+    return providerState(node).label;
 }
 
 function visible(node, w, show) {
@@ -154,22 +185,38 @@ function visible(node, w, show) {
     show = (show || (connected && coexisting)) && (!connected || coexisting) && !converted;
     w.t8H3ImageOriginal ||= { type: converted ? w.origType : w.type, compute: converted ? w.origComputeSize : w.computeSize,
         display: w.element?.style?.display || "" };
-    w.hidden = !show;
     if (!converted) {
-        w.type = show ? w.t8H3ImageOriginal.type : "converted-widget";
+        // Never convert a Vue combo into a socket to hide it. Vue owns
+        // the widget type; restore the type before visibility on legacy hosts.
+        if (!w.visibility) w.type = show ? w.t8H3ImageOriginal.type : "converted-widget";
         w.computeSize = show ? connected && coexisting ? () => [0, 20] : w.t8H3ImageOriginal.compute : () => [0, -4];
     }
+    w.hidden = !show;
     if (w.element) {
+        if (w.element.dataset) w.element.dataset.shouldHide = show && !connected ? "false" : "true";
         w.element.hidden = !show || Boolean(connected);
         if (w.element.style) w.element.style.display = show && !connected ? w.t8H3ImageOriginal.display : "none";
     }
 }
 
 export function refresh(node, compact = false) {
-    const mode = effectiveMode(node), local = mode === MODES[3], strata = mode === MODES[4], advanced = Boolean(node.t8H3ImageAdvanced);
+    const { mode, label } = providerState(node), local = mode === MODES[3], strata = mode === MODES[4], advanced = Boolean(node.t8H3ImageAdvanced);
     const dimensions = linked(node, "width") || linked(node, "height");
     for (const w of node.widgets || []) {
         if (!NAMES.includes(w.name) && w.name !== "api_key") continue;
+        // The node has one Advanced toggle. Otherwise Vue keeps the native
+        // advanced group folded even after this switch exposes its widgets.
+        if (w.name !== "api_key") {
+            w.advanced = false;
+            if (w.options?.advanced) w.options.advanced = false;
+        }
+        // Vue snaps edits to the grid starting at min. Keep every legal
+        // integer (including 5000), just like the shared provider.
+        if ((w.name === "llm_max_tokens" || w.name === "local_max_tokens")
+            && w.options?.min === 256 && (w.options.step2 === 1024 || w.options.step === 10240)) {
+            w.options.step2 = 1;
+            w.options.step = 10;
+        }
         let show = NAMES.indexOf(w.name) < 5 || advanced;
         if (w.name === "aspect_ratio" && dimensions) show = false;
         if (w.name.startsWith("local_") || w.name === "seed") show = local && advanced;
@@ -184,7 +231,7 @@ export function refresh(node, compact = false) {
         if (w.name === "api_key") show = !local && !strata;
         visible(node, w, show);
     }
-    if (node.t8H3ImageProvider) node.t8H3ImageProvider.label = `实际渠道 / Effective: ${providerLabel(node)}`;
+    if (node.t8H3ImageProvider) node.t8H3ImageProvider.label = `实际渠道 / Effective: ${label}`;
     if (node.computeSize && node.setSize) {
         const layout = (node.widgets || []).map(w => `${w.name}:${w.hidden}:${Boolean(linked(node, w.name))}`).join("|");
         // DOM widgets can report their allocated height back as a new minimum.

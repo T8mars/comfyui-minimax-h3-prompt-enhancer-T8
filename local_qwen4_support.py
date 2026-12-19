@@ -13,12 +13,24 @@ def is_qwen4(info: Any) -> bool:
 
 def asset_identity(path: Path) -> tuple[Any, ...]:
     resolved = path.resolve()
+    if "-of-" in resolved.name.casefold():
+        if __package__:
+            from .local_gguf_catalog import gguf_parts
+        else:
+            from local_gguf_catalog import gguf_parts
+        parts = gguf_parts(resolved)
+        if len(parts) > 1:
+            return tuple(_file_identity(part) for part in parts)
+    return _file_identity(resolved)
+
+
+def _file_identity(resolved: Path) -> tuple[Any, ...]:
     try:
         stat = resolved.stat()
-        return resolved, stat.st_size, stat.st_mtime_ns
+        return resolved, stat.st_size, stat.st_mtime_ns, stat.st_dev, stat.st_ino, stat.st_ctime_ns
     except OSError:
         # Preserve the normal runtime's actionable missing-file error.
-        return resolved, None, None
+        return resolved, None, None, None, None, None
 
 
 def template_arguments(think_mode: bool, effort: str = "medium") -> dict[str, Any]:

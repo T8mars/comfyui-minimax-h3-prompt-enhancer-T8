@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import sys
@@ -295,18 +296,24 @@ def runtime_public_catalog() -> dict[str, Any]:
     allowed = _allowed_previews()
     manager = preview_asset_manager()
     preview_settings = manager.settings()
+    availability = manager.catalog_availability(allowed)
     for template in catalog["templates"]:
         for preview in template["previews"]:
             record = runtime.get(preview["case_id"])
             preview["available"] = False
             preview["preview_url"] = ""
             preview["source_url"] = ""
-            preview.update(manager.availability(preview["case_id"], allowed))
+            preview.update(availability[preview["case_id"]])
             preview["auto_download"] = preview_settings["mode"] != "manual"
-            try:
-                resolve_preview(preview["case_id"], verify_hash=False)
-            except CasePreviewError:
-                continue
+            # Reuse this request's validated manifests. The file-serving route
+            # still resolves the requested ID afresh and verifies its hash.
+            if preview["case_id"] not in bundled and not preview["cached"]:
+                if record is None:
+                    continue
+                try:
+                    _resolve_local_preview(preview["case_id"], allowed[preview["case_id"]], record, verify_hash=False)
+                except CasePreviewError:
+                    continue
             preview["available"] = True
             preview["preview_url"] = f"/t8-prompt-enhancer/case-preview/{preview['case_id']}"
             if record is not None and record.get("_template_kind") == "case":
@@ -346,8 +353,10 @@ def register_routes() -> None:
 
     async def catalog_route(_request: Any) -> Any:
         try:
-            catalog = runtime_public_catalog()
-            preview_asset_manager().schedule_full_install(_allowed_previews())
+            # Disk scans must not stall ComfyUI's event loop or other widgets.
+            manager = preview_asset_manager()
+            catalog = await asyncio.to_thread(runtime_public_catalog)
+            manager.schedule_full_install(_allowed_previews())
             return web.json_response(catalog, headers={"Cache-Control": "no-store"})
         except CasePreviewError as exc:
             return web.json_response({"error": str(exc)}, status=500)

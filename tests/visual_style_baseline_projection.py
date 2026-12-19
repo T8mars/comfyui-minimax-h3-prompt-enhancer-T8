@@ -2,6 +2,7 @@
 import ast
 import copy
 from cloud_route_baseline_projection import project_cloud_route_ast
+from h3_recheck_baseline_projection import project_h3_recheck
 
 NAMES = ['color_style_config', 'creator_style_config']
 
@@ -113,5 +114,7 @@ def project_style_ast(source):
                     return self.visit(node.left)
             return self.generic_visit(node)
 
+    if "class MiniMaxH3PromptEnhancer(" in source:
+        source = project_h3_recheck(source)
     tree = copy.deepcopy(ast.parse(source))
     return Projection().visit(project_cloud_route_ast(tree))

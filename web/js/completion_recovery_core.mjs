@@ -12,26 +12,23 @@ export function newRecoverySlot() {
 
 export function ensureUniqueSlot(node, slotWidget) {
     if (!slotWidget) return "";
-    let slot = String(
-        node.properties?.[RECOVERY_SLOT_PROPERTY]
-        || slotWidget.value
-        || "",
-    ).trim();
+    const saved = node.properties?.[RECOVERY_SLOT_PROPERTY] || slotWidget.value;
+    let slot = typeof saved === "string" ? saved.trim() : "";
     const duplicates = (node.graph?._nodes || []).some((other) => {
         if (other === node) return false;
         const otherSlot = other.widgets?.find((widget) => widget.name === "recovery_slot");
         const otherValue = other.properties?.[RECOVERY_SLOT_PROPERTY] || otherSlot?.value || "";
         return slot && String(otherValue).trim() === slot;
     });
-    if (!slot || duplicates) {
-        slot = newRecoverySlot();
-        node.graph?.change?.();
-    }
+    // Match completion_recovery._safe_slot before saving or submitting.
+    const rotate = duplicates || !/^[A-Za-z0-9._:-]{8,160}$/.test(slot);
+    if (rotate) slot = newRecoverySlot();
     slotWidget.value = slot;
     if (!node.properties || typeof node.properties !== "object" || Array.isArray(node.properties)) {
         node.properties = {};
     }
     node.properties[RECOVERY_SLOT_PROPERTY] = slot;
+    if (rotate) node.graph?.change?.();
     return slot;
 }
 
@@ -72,8 +69,23 @@ export async function restoreCompletionResult({
     fetchFn,
     alertFn,
     queuePrompt,
+    currentRoot,
 }) {
     const slot = ensureUniqueSlot(node, slotWidget);
+    const { graph, id } = node;
+    const root = currentRoot?.();
+    // The status request is asynchronous. An identically numbered node in
+    // a reloaded graph would otherwise run normally, not in restore mode.
+    const assertCurrent = () => {
+        const owner = graph?.getNodeById?.(id);
+        if (currentRoot?.() !== root || node.graph !== graph || node.id !== id
+            || (graph?.getNodeById && owner !== node)
+            || (Array.isArray(graph?._nodes) && !graph._nodes.includes(node))
+            || node.properties?.[RECOVERY_SLOT_PROPERTY] !== slot || slotWidget.value !== slot
+            || !node.widgets?.includes(slotWidget) || !node.widgets.includes(actionWidget)) {
+            throw new Error("工作流或恢复节点已更改，请重新点击恢复。 / Workflow changed; please retry recovery.");
+        }
+    };
     try {
         if (typeof fetchFn !== "function" || typeof queuePrompt !== "function") {
             throw new Error("恢复运行环境不可用");
@@ -84,14 +96,31 @@ export async function restoreCompletionResult({
         );
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const status = await response.json();
+        assertCurrent();
+        if (typeof status?.recoverable !== "boolean") throw new Error("无效的恢复状态 / Invalid recovery status");
         if (!status.recoverable) {
             alertFn?.(recoveryMessage(status));
             return { queued: false, status };
         }
+        if (component === "MiniMaxH3PromptEnhancerT8" && status.h3_output_mode) {
+            const saved = status.h3_output_mode === "relay" ? "Prompt Relay 编排"
+                : status.h3_output_mode === "normal" ? "普通增强 / Normal" : null;
+            const current = node.widgets.find(w => w.name === "relay_mode")?.value;
+            if (saved && current && saved !== current) {
+                alertFn?.('上次结果仍在，请将输出模式切回「' + saved + '」再恢复。 / Switch output mode to ' + saved + ' to restore the saved result.');
+                return { queued: false, status };
+            }
+        }
         if (status.creation_metadata?.director_skill || cameraSelectionMessage(status.creation_metadata) || emotionSelectionMessage(status.creation_metadata) || hybridSelectionMessage(status.creation_metadata) || speechSelectionMessage(status.creation_metadata) || storyboardSelectionMessage(status.creation_metadata) || visualMarkerSelectionMessage(status.creation_metadata) || visualStyleSelectionMessage(status.creation_metadata)) alertFn?.(recoveryMessage(status));
-        beforeQueue?.();
+        // Keep recovery_action normal until any asynchronous queue check
+        // finishes, then verify that the same workflow still owns this slot.
+        const ready = beforeQueue?.();
+        if (typeof ready?.then === "function") await ready;
+        assertCurrent();
         actionWidget.value = RESTORE_ACTION;
-        await queuePrompt(0, 1, [String(node.id)]);
+        if (await queuePrompt(0, 1, [String(node.id)]) === false) {
+            throw new Error("恢复未入队 / Recovery was not queued");
+        }
         return { queued: true, status };
     } catch (error) {
         alertFn?.(`恢复检查失败：${error?.message || error}`);

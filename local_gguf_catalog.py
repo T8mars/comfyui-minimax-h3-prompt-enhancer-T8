@@ -4,6 +4,7 @@ import functools
 import hashlib
 import os
 import re
+import stat
 import struct
 import threading
 import time
@@ -21,7 +22,10 @@ AUTO_MMPROJ = "AUTO（自动匹配）"
 GGUF_SUFFIX = ".gguf"
 
 _CATALOG_LOCK = threading.RLock()
-_CATALOG_CACHE: tuple[float, tuple["GGUFModelInfo", ...]] | None = None
+_CATALOG_CACHE: tuple[
+    float, tuple["GGUFModelInfo", ...], tuple[tuple[Path, bool], ...],
+    dict[Path, tuple[int, ...] | None],
+] | None = None
 _CATALOG_TTL_SECONDS = 10.0
 _MAX_METADATA_STRING_BYTES = 16 * 1024 * 1024
 _MAX_ARRAY_ITEMS = 4_000_000
@@ -48,16 +52,18 @@ class GGUFModelInfo:
     metadata_error: str = ""
     embedding_length: int = 0
     projection_dim: int = 0
+    split_count: int = 0
+    split_no: int = -1
 
     @property
     def is_projector(self) -> bool:
-        filename = self.filename.casefold()
-        return (
-            self.model_type.casefold() == "mmproj"
-            or self.architecture.casefold() == "clip"
-            or filename.startswith("mmproj")
-            or "mmproj" in filename
-        )
+        if self.model_type.casefold() == "mmproj" or self.architecture.casefold() == "clip":
+            return True
+        # A language model copied under a projector's filename is still a
+        # language model. Preserve the name fallback for older sparse headers.
+        if self.has_chat_template or self.embedding_length:
+            return False
+        return "mmproj" in self.filename.casefold()
 
     @property
     def is_model(self) -> bool:
@@ -66,6 +72,8 @@ class GGUFModelInfo:
     def as_public_dict(self) -> dict[str, Any]:
         payload = asdict(self)
         payload.pop("path", None)
+        payload.pop("split_count", None)
+        payload.pop("split_no", None)
         payload.update(
             is_projector=self.is_projector,
             text_capable=self.is_model,
@@ -106,7 +114,7 @@ def _extra_path_configs(folder_paths: Any) -> list[Path]:
 
 
 @functools.lru_cache(maxsize=16)
-def _configured_roots(config: Path, mtime_ns: int, size: int) -> tuple[tuple[str, Path, bool], ...]:
+def _configured_roots(config: Path, revision: tuple[int, ...]) -> tuple[tuple[str, Path, bool], ...]:
     # Cache by file identity and revision, not just the filename.
     import yaml
 
@@ -141,7 +149,8 @@ def _with_configured_roots(folder_paths: Any, category: str, roots: list[Path]) 
     for config in _extra_path_configs(folder_paths):
         try:
             stat = config.stat()
-            entries = _configured_roots(config, stat.st_mtime_ns, stat.st_size)
+            entries = _configured_roots(config, (stat.st_mtime_ns, stat.st_size, stat.st_dev,
+                                                 stat.st_ino, stat.st_ctime_ns))
         except OSError:
             continue
         for key, path, is_default in entries:
@@ -260,6 +269,8 @@ def _read_value(handle: BinaryIO, value_type: int, *, keep: bool) -> Any:
 
 def _metadata_values(path: Path) -> dict[str, Any]:
     wanted = {
+        "split.count",
+        "split.no",
         "general.architecture",
         "general.type",
         "general.name",
@@ -306,6 +317,41 @@ def _has_gguf_magic(path: Path) -> bool:
         return False
 
 
+def gguf_parts(path: Path) -> tuple[Path, ...]:
+    """Use the canonical split layout only when confirmed by GGUF metadata."""
+    if "-of-" not in path.name.casefold():
+        return (path,)
+    match = re.fullmatch(r"(.+)-([0-9]{5})(-of-)([0-9]{5})([.]gguf)", path.name, re.IGNORECASE)
+    if not match:
+        return (path,)
+    try:
+        first = _file_info(path, path.name)
+        if first.split_count <= 1:
+            return (path,)
+        prefix, number, separator, total, suffix = match.groups()
+        if first.split_no != 0 or number != "00001" or first.split_count != int(total):
+            return ()
+        parts = [path]
+        for index in range(1, first.split_count):
+            part = path.with_name(f"{prefix}-{index + 1:05d}{separator}{total}{suffix}")
+            info = _file_info(part, part.name)
+            if info.split_no != index or info.split_count != first.split_count:
+                return ()
+            parts.append(part)
+        return tuple(parts)
+    except OSError:
+        return ()
+
+
+def is_gguf_entrypoint(path: Path) -> bool:
+    # Zero-byte placeholders are neither models nor usable vision projectors.
+    try:
+        info = path.stat()
+    except OSError:
+        return False
+    return stat.S_ISREG(info.st_mode) and info.st_size > 0 and bool(gguf_parts(path))
+
+
 def _is_supported_gguf_entry(path: Path) -> bool:
     """Return whether a lexical models/LLM entry is safe to expose.
 
@@ -315,10 +361,7 @@ def _is_supported_gguf_entry(path: Path) -> bool:
     blobs are ignored.
     """
 
-    try:
-        if not path.is_file():
-            return False
-    except OSError:
+    if not is_gguf_entrypoint(path):
         return False
     suffix = path.suffix.casefold()
     if suffix == GGUF_SUFFIX:
@@ -328,9 +371,20 @@ def _is_supported_gguf_entry(path: Path) -> bool:
     return _has_gguf_magic(path)
 
 
+def _file_info(path: Path, identifier: str) -> GGUFModelInfo:
+    # A download manager can atomically replace a same-size file and restore
+    # its timestamp. Include file identity without hashing model weights.
+    stat = path.stat()
+    if not stat.st_size:
+        raise OSError("Empty GGUF file.")
+    return _cached_model_info(str(path), identifier, stat.st_size, stat.st_mtime_ns,
+                              stat.st_dev, stat.st_ino, stat.st_ctime_ns)
+
+
 @functools.lru_cache(maxsize=512)
-def _cached_model_info(path_value: str, identifier: str, size: int, mtime_ns: int) -> GGUFModelInfo:
-    del mtime_ns
+def _cached_model_info(path_value: str, identifier: str, size: int, mtime_ns: int,
+                       device: int, inode: int, ctime_ns: int) -> GGUFModelInfo:
+    del mtime_ns, device, inode, ctime_ns
     path = Path(path_value)
     try:
         values = _metadata_values(path)
@@ -357,6 +411,8 @@ def _cached_model_info(path_value: str, identifier: str, size: int, mtime_ns: in
             has_vision_encoder=bool(values.get("clip.has_vision_encoder", False)),
             has_chat_template=bool(str(values.get("tokenizer.chat_template") or "").strip()),
             metadata_readable=True,
+            split_count=int(values.get("split.count", 0)),
+            split_no=int(values.get("split.no", -1)),
         )
     except (OSError, ValueError, TypeError, GGUFMetadataError) as error:
         return GGUFModelInfo(
@@ -377,23 +433,69 @@ def _identifier_for(path: Path, root: Path) -> str:
     return relative
 
 
+def _root_namespace(root: Path, *, direct: bool = False) -> str:
+    # Preserve all published root keys. When both LLM/foo and Qwen3.8/foo
+    # exist, the old default-root key already names the legacy file.
+    key = os.path.normcase(str(root))
+    if direct:
+        key = "direct:" + key
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
+
+
+def _catalog_stamp(path: Path, *, candidate: bool = True) -> tuple[int, ...] | None:
+    try:
+        info = path.stat()
+    except OSError:
+        return None
+    if stat.S_ISDIR(info.st_mode):
+        return info.st_dev, info.st_ino, info.st_mtime_ns
+    # In-place downloads do not change directory entries. Watch GGUFs
+    # (including empty placeholders) and verified suffixless blobs only.
+    if stat.S_ISREG(info.st_mode) and (candidate or path.suffix.casefold() == GGUF_SUFFIX):
+        return info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns, info.st_size
+    return None
+
+
 def scan_gguf_catalog(*, refresh: bool = False) -> tuple[GGUFModelInfo, ...]:
     global _CATALOG_CACHE
     now = time.monotonic()
     with _CATALOG_LOCK:
-        if not refresh and _CATALOG_CACHE and now - _CATALOG_CACHE[0] < _CATALOG_TTL_SECONDS:
-            return _CATALOG_CACHE[1]
+        # Removed or reordered roots change the meaning of aliases and AUTO
+        # immediately. Keep the directory walk cached only for the same roots.
+        roots = (tuple((root, False) for root in _registered_model_roots())
+                 + tuple((root, True) for root in _registered_projector_roots()))
+        if (not refresh and _CATALOG_CACHE and now - _CATALOG_CACHE[0] < _CATALOG_TTL_SECONDS
+                and roots == _CATALOG_CACHE[2]
+                and all(_catalog_stamp(p) == stamp for p, stamp in _CATALOG_CACHE[3].items())):
+            # A queued workflow must not keep offering a now-incomplete set.
+            cached = _CATALOG_CACHE[1]
+            if all(gguf_parts(Path(item.path)) for item in cached if item.split_count > 1):
+                return cached
         entries: dict[str, GGUFModelInfo] = {}
         seen_paths: set[Path] = set()
-        roots = [(root, False) for root in _registered_model_roots()]
-        roots.extend((root, True) for root in _registered_projector_roots())
+        # A newly installed second source pair can make AUTO ambiguous even
+        # while every old file exists. Watch directory entries (including
+        # empty subfolders) without rewalking all files on a cache hit.
+        stamps = {root: _catalog_stamp(root) for root, _ in roots}
+        # Both runtimes resolve bare filenames from Qwen3.8 first. Reserve
+        # those identifiers regardless of rglob order and root priority.
+        default, legacy = llm_model_directory(), legacy_qwen_model_directory()
+        try:
+            legacy_names = {os.path.normcase(p.name) for p in legacy.iterdir()
+                            if _is_supported_gguf_entry(p)} if (default, False) in roots else set()
+        except OSError:
+            legacy_names = set()
         for root, projector_only in roots:
             if not root.is_dir():
                 continue
             try:
                 paths = root.rglob("*")
                 for path in paths:
-                    if not _is_supported_gguf_entry(path):
+                    candidate = _is_supported_gguf_entry(path)
+                    stamp = _catalog_stamp(path, candidate=candidate)
+                    if stamp is not None:
+                        stamps[path] = stamp
+                    if not candidate:
                         continue
                     resolved = path.resolve()
                     if resolved in seen_paths:
@@ -407,21 +509,24 @@ def scan_gguf_catalog(*, refresh: bool = False) -> tuple[GGUFModelInfo, ...]:
                         identifier = f"{PROJECTOR_CATEGORY}/{identifier}"
                     # Keep historical first-root identifiers, but expose other
                     # assets too instead of silently hiding a same-name model.
-                    if identifier in entries:
-                        namespace = hashlib.sha256(os.path.normcase(str(root)).encode("utf-8")).hexdigest()[:12]
+                    reserved = (path.parent != legacy and "/" not in identifier
+                                and os.path.normcase(identifier) in legacy_names)
+                    if os.path.normcase(identifier) in entries or reserved:
+                        namespace = _root_namespace(root, direct=reserved and root == default)
                         identifier = f"@roots/{namespace}/{identifier}"
-                    stat = resolved.stat()
-                    info = _cached_model_info(
-                        str(resolved), identifier, int(stat.st_size), int(stat.st_mtime_ns)
-                    )
+                    try:
+                        info = _file_info(resolved, identifier)
+                    except OSError:
+                        # A single disappearing file must not hide its siblings.
+                        continue
                     if projector_only and not info.is_projector:
                         continue
-                    entries[identifier] = info
+                    entries[os.path.normcase(identifier)] = info
                     seen_paths.add(resolved)
             except OSError:
                 continue
         catalog = tuple(sorted(entries.values(), key=lambda item: item.identifier.casefold()))
-        _CATALOG_CACHE = (now, catalog)
+        _CATALOG_CACHE = (now, catalog, roots, stamps)
         return catalog
 
 
@@ -439,13 +544,48 @@ def _safe_identifier(value: str, *, label: str) -> str:
     return Path(*path.parts).as_posix()
 
 
+def _formerly_shadowed_path(identifier: str, catalog: tuple[GGUFModelInfo, ...]) -> Path | None:
+    # Old workflows may have saved @roots keys for files that now own a
+    # plain identifier. Only accept a match already in the scanned catalog.
+    parts = identifier.split("/", 2)
+    if len(parts) != 3:
+        return None
+    _, namespace, relative = parts
+    namespace = os.path.normcase(namespace)
+    default = llm_model_directory()
+    candidates = []
+    if "/" not in relative and namespace == _root_namespace(default):
+        candidates.append(legacy_qwen_model_directory() / relative)
+    if namespace == _root_namespace(default, direct=True):
+        candidates.append(default / relative)
+    candidates.extend(root / relative for root in _registered_model_roots()
+                      if _root_namespace(root) == namespace)
+    if "/" in relative and os.path.normcase(relative.partition("/")[0]) == PROJECTOR_CATEGORY:
+        candidates.extend(root / relative.split("/", 1)[1] for root in _registered_projector_roots()
+                          if _root_namespace(root) == namespace)
+    scanned = {Path(item.path) for item in catalog}
+    for entry in candidates:
+        if _is_supported_gguf_entry(entry) and entry.resolve() in scanned:
+            return entry.resolve()
+    return None
+
+
 def resolve_gguf_path(identifier: str, *, label: str, required: bool = True) -> Path:
     safe = _safe_identifier(identifier, label=label)
     # Vision/collision identifiers are virtual relative names, never OS paths.
-    if safe.startswith((f"{PROJECTOR_CATEGORY}/", "@roots/")):
-        for item in scan_gguf_catalog():
-            if item.identifier == safe and _is_supported_gguf_entry(Path(item.path)):
-                return Path(item.path)
+    category = os.path.normcase(safe.partition("/")[0])
+    if "/" in safe and category in (PROJECTOR_CATEGORY, "@roots"):
+        # A saved virtual selection can be installed after the UI's first scan.
+        # Retry a required miss once, without bypassing registration or aliases.
+        for refresh in ((False, True) if required else (False,)):
+            catalog = scan_gguf_catalog(refresh=refresh)
+            for item in catalog:
+                if Path(item.identifier) == Path(safe) and _is_supported_gguf_entry(Path(item.path)):
+                    return Path(item.path)
+            if category == "@roots":
+                previous = _formerly_shadowed_path(safe, catalog)
+                if previous is not None:
+                    return previous
         if required:
             raise GGUFMetadataError(f"Missing {label}: {safe}. Rescan the registered model folders.")
         return llm_model_directory() / safe
@@ -463,15 +603,18 @@ def resolve_gguf_path(identifier: str, *, label: str, required: bool = True) -> 
         if _is_supported_gguf_entry(candidate):
             return candidate.resolve()
     if "/" not in safe:
+        # Only legacy bare-name fallbacks search the directory tree. A
+        # move or a new duplicate can invalidate even a unique cached match.
+        catalog = scan_gguf_catalog(refresh=required)
         matches = [
             Path(item.path)
-            for item in scan_gguf_catalog()
-            if item.filename.casefold() == safe.casefold()
+            for item in catalog
+            if item.filename.casefold() == safe.casefold() and is_gguf_entrypoint(Path(item.path))
         ]
         if len(matches) == 1:
             return matches[0]
         if len(matches) > 1:
-            choices = ", ".join(item.identifier for item in scan_gguf_catalog() if Path(item.path) in matches)
+            choices = ", ".join(item.identifier for item in catalog if Path(item.path) in matches)
             raise GGUFMetadataError(
                 f"{label} filename is ambiguous. Select its relative path instead: {choices}"
             )
@@ -488,24 +631,24 @@ def model_info_for(identifier: str) -> GGUFModelInfo | None:
         return None
     if not path.is_file():
         return None
-    stat = path.stat()
-    for item in scan_gguf_catalog():
-        if Path(item.path) == path:
-            return item
-    return _cached_model_info(str(path), identifier, int(stat.st_size), int(stat.st_mtime_ns))
+    return _current_info(path, identifier)
+
+
+def _current_info(path: Path, fallback: str) -> GGUFModelInfo | None:
+    # Reuse lexical GGUF names, but not metadata from a replaced file during
+    # the catalog TTL. A normal hit costs a stat, not another metadata read.
+    item = next((entry for entry in scan_gguf_catalog() if Path(entry.path) == path), None)
+    if item is None and not _is_supported_gguf_entry(path):
+        return None
+    try:
+        return _file_info(path, item.identifier if item is not None else fallback)
+    except OSError:
+        return None
 
 
 def model_info_for_path(path: Path) -> GGUFModelInfo | None:
     resolved = Path(path).resolve()
-    for item in scan_gguf_catalog():
-        if Path(item.path) == resolved:
-            return item
-    if not _is_supported_gguf_entry(resolved):
-        return None
-    stat = resolved.stat()
-    return _cached_model_info(
-        str(resolved), resolved.name, int(stat.st_size), int(stat.st_mtime_ns)
-    )
+    return _current_info(resolved, resolved.name)
 
 
 def model_options() -> list[str]:
@@ -572,6 +715,23 @@ _QWEN4_PROJECTOR_PAIRS = {
 }
 
 
+def _source_filename(info: GGUFModelInfo) -> str:
+    # Compare distribution names without changing the workflow or runtime
+    # path. Never strip a shard-looking suffix on metadata alone or name alone.
+    filename = info.filename.casefold()
+    if info.split_no == 0 and info.split_count > 1:
+        suffix = f"-00001-of-{info.split_count:05d}.gguf"
+        if filename.endswith(suffix):
+            return filename.removesuffix(suffix) + ".gguf"
+    return filename
+
+
+def _source_projector(model: GGUFModelInfo) -> str | None:
+    if model.architecture.casefold() == "qwen4exp":
+        return _QWEN4_PROJECTOR_PAIRS.get(_source_filename(model))
+    return None
+
+
 def _projector_family(projector: GGUFModelInfo) -> str:
     # Qwen4 reuses the qwen3vl merger; this is not a Qwen3 language model.
     if "qwen3vl" in projector.projector_type.casefold():
@@ -597,11 +757,24 @@ def recommended_projector(model_identifier: str) -> GGUFModelInfo | None:
     model = model_info_for(model_identifier)
     if model is None or model.is_projector:
         return None
-    projectors = [item for item in scan_gguf_catalog() if item.is_projector]
-    projectors = [item for item in projectors if _projector_compatible(model, item)]
-    expected = _QWEN4_PROJECTOR_PAIRS.get(model.filename.casefold()) if model.architecture == "qwen4exp" else None
+    catalog = scan_gguf_catalog()
+    projector = _recommended_for(model, catalog)
+    if projector and _source_projector(model):
+        # A new or corrected source pair outranks the shared copy. Compare
+        # metadata, not just path membership, before invalidating the scan.
+        sibling = Path(model.path).with_name(projector.filename)
+        if sibling != Path(projector.path) and is_gguf_entrypoint(sibling):
+            current = model_info_for_path(sibling)
+            if current is not None and current not in catalog:
+                return _recommended_for(model, scan_gguf_catalog(refresh=True))
+    return projector
+
+
+def _recommended_for(model: GGUFModelInfo, catalog: tuple[GGUFModelInfo, ...]) -> GGUFModelInfo | None:
+    projectors = [item for item in catalog if item.is_projector and _projector_compatible(model, item)]
+    expected = _source_projector(model)
     if expected:
-        matches = [item for item in projectors if item.filename.casefold() == expected]
+        matches = [item for item in projectors if _source_filename(item) == expected]
         siblings = [item for item in matches if Path(item.path).parent == Path(model.path).parent]
         matches = siblings or matches
         # A missing or ambiguous source pair must never select the other build.
@@ -679,7 +852,12 @@ def resolve_projector_path(selection: str, *, model_identifier: str) -> Path:
     value = str(selection or "").strip()
     if not value or value == AUTO_MMPROJ:
         projector = recommended_projector(model_identifier)
-        if projector is None:
+        if projector is None or model_info_for_path(Path(projector.path)) != projector:
+            # Re-evaluate once if the expected asset vanished or changed
+            # since the last UI scan; never hand a stale path to the runtime.
+            scan_gguf_catalog(refresh=True)
+            projector = recommended_projector(model_identifier)
+        if projector is None or not is_gguf_entrypoint(Path(projector.path)):
             raise GGUFMetadataError(
                 "No matching vision projector was found. Put the model's mmproj GGUF in "
                 f"{llm_model_directory()}, a registered clip_vision folder, or select it explicitly. "
@@ -693,10 +871,39 @@ def resolve_projector_path(selection: str, *, model_identifier: str) -> Path:
     model = model_info_for(model_identifier)
     if model is not None and info is not None and not _projector_compatible(model, info):
         raise GGUFMetadataError("Selected model/mmproj architecture, parameter scale or projection dimension conflicts.")
-    expected = _QWEN4_PROJECTOR_PAIRS.get(model.filename.casefold()) if model and model.architecture == "qwen4exp" else None
-    if expected and info and info.filename.casefold() in _QWEN4_PROJECTOR_PAIRS.values() and info.filename.casefold() != expected:
+    expected = _source_projector(model) if model else None
+    selected = _source_filename(info) if info else None
+    if expected and selected in _QWEN4_PROJECTOR_PAIRS.values() and selected != expected:
         raise GGUFMetadataError("Selected Qwen4 mmproj belongs to the other distribution; select this model's source pair.")
     return path
+
+
+def known_asset_status(
+    catalog: dict[str, Any], legacy: Path, known: dict[str, tuple[int, str]],
+    projector_name: str, projector_size: int,
+) -> tuple[dict[str, bool], bool]:
+    """Inspect each copy independently. A status check never selects a bare name."""
+    def present(group: str, name: str, size: int) -> bool:
+        if any(item["filename"].casefold() == name.casefold() and item["size"] == size
+               for item in catalog.get(group, [])):
+            return True
+        # Keep support for a legacy installation outside the registered catalog.
+        try:
+            path = legacy / name
+            return path.is_file() and path.stat().st_size == size
+        except OSError:
+            return False
+
+    installed = {name: present("models", name, size) for name, (size, _) in known.items()}
+    expected = {name.casefold(): size for name, (size, _) in known.items()}
+    for item in catalog.get("models", []):
+        if expected.get(item["filename"].casefold()) == item["size"]:
+            item["verification_tier"] = "project_tested_pinned_size_match"
+        elif item.get("metadata_readable"):
+            item["verification_tier"] = "runtime_supported_unverified"
+        else:
+            item["verification_tier"] = "discovered_unverified"
+    return installed, present("projectors", projector_name, projector_size)
 
 
 def catalog_public_payload(*, refresh: bool = False) -> dict[str, Any]:
@@ -706,7 +913,7 @@ def catalog_public_payload(*, refresh: bool = False) -> dict[str, Any]:
     model_payload: list[dict[str, Any]] = []
     for item in models:
         data = item.as_public_dict()
-        projector = recommended_projector(item.identifier)
+        projector = _recommended_for(item, catalog)
         data["recommended_projector"] = projector.identifier if projector else ""
         data["vision_capable"] = projector is not None
         model_payload.append(data)

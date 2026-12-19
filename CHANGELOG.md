@@ -5,6 +5,13 @@ Semantic Versioning and match the versions published to the Comfy Registry.
 
 ## [Unreleased]
 
+## [1.47.4] - 2026-12-19
+
+- Fix H3 video, H3 Image and shared provider workflow reloads when widgets are linked. Preserve local GGUF selections, Relay settings and token values across legacy and current layouts, without changing node IDs or socket order.
+- Fix GGUF discovery after directory changes, Qwen4 projector selection, and model loading, reuse and cleanup after cancellation or failure.
+- Keep newer results when requests overlap, clear stale restore actions on reload and prevent incomplete provider responses from being accepted as successful output.
+- Correct Relay timing and shot parsing, preserve literal text and dialogue, and accept CPU BF16 reference images in H3 Image.
+
 ## [1.47.3] - 2026-12-13
 
 - Fix the five historical compatibility checks that blocked the 1.47.2 Registry release. Pin the six reviewed H3 UI regions and continue comparing the rest of the source and workflows against their original baselines. Add a regression test for unexpected changes inside and outside those regions.

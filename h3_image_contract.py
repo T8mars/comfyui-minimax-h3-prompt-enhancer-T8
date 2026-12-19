@@ -11,6 +11,7 @@ import json
 import math
 from pathlib import Path
 import re
+import unicodedata
 
 try:
     from .provider_transport import strip_inline_reasoning
@@ -32,7 +33,9 @@ T2I_RATIOS = ("1:1", "5:4", "4:3", "3:2", "16:9", "21:9", "4:5", "3:4", "2:3", "
 _RATIO = re.compile(r"[1-9][0-9]*:[1-9][0-9]*\Z")
 _WORDS = re.compile(r"[A-Za-z]+(?:['’\-][A-Za-z]+)*")
 _LINE_BREAKS = "\r\n\v\f\x1c\x1d\x1e\x85\u2028\u2029"
-_FENCE = re.compile(r"\A```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t]*\Z", re.IGNORECASE)
+# Like the transport gate, accept a whole JSON fence without mandatory
+# newlines. The entire body must still pass strict JSON and task validation.
+_FENCE = re.compile(r"```(?:json)?(.*)```", re.IGNORECASE | re.DOTALL)
 
 
 class H3ImageContractError(ValueError):
@@ -53,10 +56,21 @@ def _text(value, field):
     return value
 
 
+# The grapheme joiner and variation selectors are marks, not Cf controls.
+_INVISIBLE_MARK = re.compile(r"[\u034f\u180b-\u180d\u180f\ufe00-\ufe0f\U000e0100-\U000e01ef]")
+
+
+def has_visible_text(value):
+    # BOMs and zero-width formatting alone are not a prompt. Never strip
+    # them from real copy (including joined emoji or bidirectional text).
+    return any(not char.isspace() and unicodedata.category(char) not in ("Cc", "Cf")
+               and not _INVISIBLE_MARK.fullmatch(char) for char in value)
+
+
 def locked_lines(value):
     """Split layout lines without changing any nonblank line's characters."""
     text = _text(value, "locked_text")
-    return [line for line in text.splitlines() if line.strip()]
+    return [line for line in text.splitlines() if has_visible_text(line)]
 
 
 def validate_controls(task_type, aspect_ratio, target_words, locked_text, max_corrections):
@@ -133,7 +147,7 @@ def _checked_image_map(image_map):
 def build_messages(prompt, task_type, aspect_ratio, target_words, locked_text, image_map, media_parts=None):
     validate_controls(task_type, aspect_ratio, target_words, locked_text, 0)
     _text(prompt, "prompt")
-    if not prompt.strip():
+    if not has_visible_text(prompt):
         _error("empty_prompt", "Enter a creative brief / 请填写创作需求。")
     mapping = _checked_image_map(image_map)
     if task_type == T2I and (mapping or media_parts):
@@ -176,11 +190,13 @@ def _strict_json(raw):
     _text(raw, "response")
     cleaned = strip_inline_reasoning(raw)
     normalized = cleaned != raw
-    value = cleaned.strip()
+    # Match the transport's complete-JSON gate. Strip stacked BOMs only at a
+    # wrapper boundary; a U+FEFF inside visible copy belongs to the user.
+    value = cleaned.strip().lstrip("\ufeff").strip()
     fence = _FENCE.fullmatch(value)
     wrapper = "json_fence" if fence else "none"
     if fence:
-        value = fence.group(1)
+        value = fence.group(1).strip().lstrip("\ufeff")
 
     def pairs(items):
         result = {}
@@ -195,7 +211,10 @@ def _strict_json(raw):
 
     try:
         data = json.loads(value, object_pairs_hook=pairs, parse_constant=constant)
-    except (json.JSONDecodeError, RecursionError) as error:
+    except H3ImageContractError:
+        raise  # Preserve specific duplicate-key and constant diagnostics.
+    except (ValueError, RecursionError) as error:
+        # json.loads can also raise ValueError for out-of-range integer text.
         raise H3ImageContractError("Return one complete two-field JSON object without mixed prose / 请返回完整两字段JSON，不混入解释或截断内容。", "invalid_json") from error
     return data, wrapper, normalized
 
@@ -209,7 +228,7 @@ def parse_result(raw, task_type, aspect_ratio="auto", locked_text="", target_wor
     caption, ratio = data["expanded_caption"], data[field]
     _text(caption, "expanded_caption")
     _text(ratio, field)
-    if not caption.strip():
+    if not has_visible_text(caption):
         _error("empty_caption", "expanded_caption cannot be empty / 扩写正文不能为空。")
     if any(char in caption for char in _LINE_BREAKS):
         _error("caption_linebreak", "expanded_caption must be one paragraph without line breaks / 扩写正文必须是无实际换行的单段。")

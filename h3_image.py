@@ -101,6 +101,10 @@ def image_plan(reference_images=None, extra=None):
         image = _image_at(value, 0)
         if len(image.shape) != 3 or min(image.shape[:2]) <= 0 or image.shape[-1] not in (3, 4):
             raise H3ImageError("image_shape: Invalid reference image / 参考图尺寸无效。")
+        # Cloud and local encoders call numpy(), which cannot represent
+        # PyTorch BF16. Widen on CPU without modifying the source tensor.
+        if str(getattr(image, "dtype", "")) == "torch.bfloat16":
+            image = image.detach().cpu().float()
         height, width = map(int, image.shape[:2])
         divisor = math.gcd(width, height)
         label = f"<Picture {len(media) + 1}>"
@@ -249,7 +253,7 @@ class _CloudCompletion:
 
 def _bounded(complete, messages, validator, repairs, counters):
     raw = complete(messages, False)
-    if not isinstance(raw, str) or not raw.strip():
+    if not isinstance(raw, str) or not contract.has_visible_text(raw):
         raise H3ImageError("empty_content: No complete answer; not resent / 没有完整正文，未自动重发。")
     try:
         return validator(raw)
@@ -313,11 +317,24 @@ def _restore(slot):
         if (not isinstance(report, dict) or report.get("schema_version") != "t8-h3-image-report/v1"
                 or report.get("adapter_revision") != contract.REVISION or report.get("source_commit") != contract.SOURCE_COMMIT
                 or report.get("model_source_commit") != contract.MODEL_SOURCE_COMMIT
-                or report.get("source_manifest_sha256") != contract.SOURCE_MANIFEST_SHA256):
+                or report.get("source_manifest_sha256") != contract.SOURCE_MANIFEST_SHA256
+                or report.get("origin") != "current" or report.get("recovery_saved") is not True
+                or report.get("downstream_token_check") != {"limit": 4096, "measured": None, "status": "unverified"}):
             raise ValueError
         result = contract.parse_result(values[2], report["task_type"], target_words=report["target_words"])
         if result[:2] != tuple(values[:2]) or result[2] != values[2]:
             raise ValueError
+        # Recompute from the original canvas, never the currently linked
+        # dimensions. Older adaptive/explicit checkpoints have no pixel data.
+        if report.get("ratio_source") == "dimensions" or "canvas_dimensions" in report:
+            canvas = report["canvas_dimensions"]
+            try:
+                ratio, metadata = resolve_canvas_ratio(report["task_type"], "auto", canvas["width"], canvas["height"])
+            except H3ImageError as error:
+                raise ValueError from error
+            if ratio != result[1] or any(type(report.get(key)) is not type(value) or report[key] != value
+                                         for key, value in metadata.items()):
+                raise ValueError
         for field in ("caption_words", "target_words", "word_count_delta", "word_count_method", "word_target_is_soft"):
             expected = result[3][field]
             if type(report.get(field)) is not type(expected) or report[field] != expected:
@@ -329,6 +346,10 @@ def _restore(slot):
         mode = report.get("provider_mode")
         if mode not in API_MODES or posts != (0 if is_local_qwen_api_mode(mode) else calls):
             raise ValueError
+        budgets = report.get("output_budgets")
+        if (not isinstance(budgets, list) or len(budgets) != (calls if is_local_qwen_api_mode(mode) else 1)
+                or any(not isinstance(row, dict) or type(row.get("requested")) is not int for row in budgets)):
+            raise ValueError
         mapping = contract._checked_image_map(report.get("image_map"))
         if (report["task_type"] == contract.T2I and mapping) or (report["task_type"] == contract.EDIT and not mapping):
             raise ValueError
@@ -339,7 +360,7 @@ def _restore(slot):
         if numbers != sorted(set(numbers)):
             raise ValueError
         locked = report.get("locked_line_count")
-        if (type(locked) is not int or locked < 0 or type(report.get("exact_text_order_verified")) is not bool
+        if (type(locked) is not int or not 0 <= locked <= len(result[0]) or type(report.get("exact_text_order_verified")) is not bool
                 or report["exact_text_order_verified"] != bool(locked)
                 or report.get("semantics_verified") is not False or report.get("descriptive_language_verified") is not False
                 or report.get("image_generation_performed") is not False):
@@ -406,7 +427,7 @@ class MiniMaxH3ImagePromptEnhancer(io.ComfyNode):
             contract.validate_controls(task_type if task_type is not None else contract.EDIT,
                 ratio, 0 if target_words is None else target_words,
                 "" if locked_text is None else locked_text, 1 if max_corrections is None else max_corrections)
-            if prompt is not None and (not isinstance(prompt, str) or not prompt.strip()):
+            if prompt is not None and (not isinstance(prompt, str) or not contract.has_visible_text(prompt)):
                 return "brief: Enter a creative/editing brief / 请填写创作或编辑需求。"
             return True
         except (contract.H3ImageContractError, H3ImageError) as error:
@@ -458,7 +479,7 @@ class MiniMaxH3ImagePromptEnhancer(io.ComfyNode):
         try:
             aspect_ratio, canvas_metadata = resolve_canvas_ratio(task_type, aspect_ratio, width, height)
             contract.validate_controls(task_type, aspect_ratio, target_words, locked_text, max_corrections)
-            if not isinstance(prompt, str) or not prompt.strip():
+            if not isinstance(prompt, str) or not contract.has_visible_text(prompt):
                 raise H3ImageError("brief: Enter a creative/editing brief / 请填写创作或编辑需求。")
             media, mapping = image_plan(reference_images, kwargs)
             if task_type == contract.T2I and media:

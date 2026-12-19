@@ -1,6 +1,7 @@
 """CPU transport/compatibility contracts; no LLM or rendered-quality claims."""
 from __future__ import annotations
 
+from h3_gguf_baseline_projection import historical_bytes
 from visual_style_baseline_projection import without_style_names
 import ast
 import asyncio
@@ -146,7 +147,9 @@ class CombatCameraTests(unittest.TestCase):
                 continue
             with self.subTest(path=path):
                 published = subprocess.check_output(["git", "show", f"{BASELINE}:{path}"], cwd=GIT_ROOT)
-                current = (ROOT / path).read_bytes().replace(b"\r\n", b"\n")
+                # Pin reviewed H3 UI changes (including the workflow owner metadata)
+                # before comparing the published positional serializer byte-for-byte.
+                current = historical_bytes(ROOT, GIT_ROOT, path)
                 published = published.replace(b"\r\n", b"\n")
                 if path.endswith(".js"):
                     # #20 fixes loading; the positional serializer and its field

@@ -1,5 +1,5 @@
 import { app } from "../../scripts/app.js";
-import { STRATA_API_MODE, effectiveStrata, restoreStrataVisibility, updateStrataVisibility } from "./strata_ui.mjs";
+import { STRATA_API_MODE, restoreProviderLinks, effectiveStrata, restoreStrataVisibility, updateStrataVisibility } from "./strata_ui.mjs";
 
 const IDS = new Set(["MiniMaxH3PromptEnhancerT8", "Seedance20PromptEnhancerT8", "MiniMaxMusic3PromptEnhancerT8",
     "YuE2MusicPromptEnhancerT8", "QwenImage21PromptEnhancerT8", "T8LyricWriter", "T8ArrangementPlanner", "T8LLMProviderConfig",
@@ -7,25 +7,49 @@ const IDS = new Set(["MiniMaxH3PromptEnhancerT8", "Seedance20PromptEnhancerT8", 
     "T8MusicCreativeLab", "T8MusicVideoBeatSheet"]);
 
 const GRAPH_OBSERVER = Symbol("t8StrataGraphObserver");
+// A provider and its H3 consumer may sit on opposite sides of a wrapper.
+// Keep other extensions' existing same-graph notifications unchanged.
+function refreshConsumers(graph) {
+    if (!graph) return;
+    const pending = [graph.rootGraph || graph], seen = new Set();
+    while (pending.length) {
+        const scope = pending.pop();
+        if (seen.has(scope)) continue;
+        seen.add(scope);
+        observeConnections(scope);
+        for (const item of scope._nodes || []) {
+            if (item.subgraph) pending.push(item.subgraph);
+            if (item.t8StrataRemoved || item.t8H3ImageRemoved) continue;
+            if (scope === graph || item.t8UpdateApiMode || item.t8H3ImageRefresh) item.t8RefreshStrata?.();
+        }
+    }
+    if (!seen.has(graph)) {
+        for (const item of graph._nodes || []) if (!item.t8StrataRemoved && !item.t8H3ImageRemoved) item.t8RefreshStrata?.();
+    }
+}
+
 function observeConnections(graph) {
     if (!graph || graph[GRAPH_OBSERVER]) return;
-    const state = { pending: false };
-    graph[GRAPH_OBSERVER] = state;
+    let pending = false;
+    const schedule = () => {
+        if (pending) return;
+        pending = true;
+        requestAnimationFrame(() => {
+            pending = false;
+            refreshConsumers(graph);
+        });
+    };
+    graph[GRAPH_OBSERVER] = schedule;
     const original = graph.onNodeConnectionChange;
     graph.onNodeConnectionChange = function () {
         const result = original?.apply(this, arguments);
         // Changing a reroute's input does not notify the distant enhancer.
-        // Refresh once after the host finishes updating the graph, preserving
-        // its callback and avoiding a frame per affected link.
-        if (!state.pending) {
-            state.pending = true;
-            requestAnimationFrame(() => {
-                state.pending = false;
-                for (const item of graph._nodes || []) if (!item.t8StrataRemoved) item.t8RefreshStrata?.();
-            });
-        }
+        schedule();
         return result;
     };
+    graph.events?.addEventListener?.("node:property:changed", event => {
+        if (event.detail?.property === "mode") schedule();
+    });
 }
 
 function refresh(node) {
@@ -44,6 +68,9 @@ function refresh(node) {
     } else if (node.t8StrataWasActive) {
         node.t8StrataWasActive = false;
         node.setSize?.(node.t8StrataPreviousSize || node.size);
+        // H3's saved mode or inline Advanced state may have changed while
+        // masked. Rebuild from current controls, not the pre-link snapshot.
+        node.t8UpdateApiMode?.();
     }
 }
 
@@ -63,11 +90,22 @@ function install(node) {
     for (const widget of node.widgets || []) {
         if (!["api_mode", "provider"].includes(widget.name)) continue;
         const old = widget.callback;
-        widget.callback = function () {
+        let pending = false;
+        const reconcile = () => {
+            if (node.t8StrataRemoved) return;
+            refresh(node);
+            if (widget.name === "provider") refreshConsumers(node.graph);
+        };
+        widget.callback = function (value) {
             restoreStrataVisibility(node);
             const result = old?.apply(this, arguments);
-            refresh(node);
-            if (widget.name === "provider") for (const item of node.graph?._nodes || []) item.t8RefreshStrata?.();
+            // Never snapshot the previous Strata route over rows the enhancer
+            // just updated. Some hosts assign the new value after this call.
+            if (value === undefined || value === widget.value) reconcile();
+            else if (!pending) {
+                pending = true;
+                requestAnimationFrame(() => { pending = false; reconcile(); });
+            }
             return result;
         };
     }
@@ -76,8 +114,14 @@ function install(node) {
 
 app.registerExtension({
     name: "T8.StrataBridgeUI",
+    beforeConfigureGraph(data) { restoreProviderLinks(data); },
     async beforeRegisterNodeDef(nodeType, data) {
         if (!IDS.has(data.name)) return;
+        // Reload, removal and undo can change the shared route without a
+        // provider widget callback or a connection event on the consumer.
+        const providerChanged = node => {
+            if (data.name === "T8LLMProviderConfig") node.graph?.[GRAPH_OBSERVER]?.();
+        };
         const created = nodeType.prototype.onNodeCreated;
         const configured = nodeType.prototype.onConfigure;
         const executed = nodeType.prototype.onExecuted;
@@ -89,6 +133,7 @@ app.registerExtension({
             restoreStrataVisibility(this);
             const result = configured?.apply(this, arguments);
             updateStrataVisibility(this);
+            providerChanged(this);
             requestAnimationFrame(() => refresh(this));
             return result;
         };
@@ -106,6 +151,7 @@ app.registerExtension({
         };
         nodeType.prototype.onRemoved = function () {
             this.t8StrataRemoved = true;
+            providerChanged(this);
             this.t8StrataProbeGeneration = (this.t8StrataProbeGeneration || 0) + 1;
             return removed?.apply(this, arguments);
         };
@@ -113,6 +159,7 @@ app.registerExtension({
             const result = added?.apply(this, arguments);
             this.t8StrataRemoved = false;
             observeConnections(this.graph);
+            providerChanged(this);
             requestAnimationFrame(() => { if (!this.t8StrataRemoved) refresh(this); });
             return result;
         };

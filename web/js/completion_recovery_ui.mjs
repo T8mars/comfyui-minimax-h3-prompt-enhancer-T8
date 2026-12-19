@@ -50,6 +50,7 @@ export function addCompletionRecoveryButton(node, component, { beforeQueue = nul
                     slotWidget,
                     actionWidget,
                     beforeQueue,
+                    currentRoot: () => app.rootGraph || app.graph,
                     fetchFn: (...args) => globalThis.fetch(...args),
                     alertFn: (message) => window.alert(message),
                     queuePrompt,

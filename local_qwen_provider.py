@@ -395,6 +395,8 @@ class LocalQwenProvider:
         self._owns_run = False
 
     def __enter__(self) -> "LocalQwenProvider":
+        if self.closed:
+            raise LocalQwenProviderError("This local GGUF provider is closed. Start a new run.")
         if self.server is not None:
             return self
         try:
@@ -429,6 +431,7 @@ class LocalQwenProvider:
         if self.server is None or not self._owns_run:
             return
         self._owns_run = False
+        self.server = None
         try:
             LOCAL_QWEN_MANAGER.end_run(self.settings.unload_policy, force=force)
         except LocalQwenRuntimeError as error:

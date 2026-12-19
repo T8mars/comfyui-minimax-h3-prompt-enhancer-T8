@@ -1,4 +1,5 @@
-import { restoreNamedWidgetValues, serializeNamedWidgetValues, syncNamedWidgetSerialization } from "./widget_state.mjs";
+import { resolveProviderLink } from "./h3_provider_link.mjs";
+import { alignLinkedWidgets, visitLinkedWidgets, LOCAL_WIDGET_DEFAULTS, restoreNamedWidgetValues, serializeNamedWidgetValues, syncNamedWidgetSerialization } from "./widget_state.mjs";
 
 export const STRATA_API_MODE = "Strata 本地服务（桥接）";
 export const STRATA_PROVIDER = "Strata";
@@ -19,8 +20,56 @@ const DECLARATION_OLD = ["provider", "credential_alias", "openai_base_url", "cus
     "temperature_policy", "extra_parameters_json", "local_model", "local_mmproj", "local_context_size",
     "local_max_tokens", "local_think_mode", "local_reasoning_effort", "local_video_sample_fps", "local_unload_policy", "local_comfy_memory_policy"];
 
+// Only socket-capable controls can disappear. Never guess gaps in credentials,
+// URLs or other free-text fields.
+const LINK_DEFAULTS = {
+    provider: "Seedance NZ", temperature_policy: "AUTO（兼容策略）",
+    ...LOCAL_WIDGET_DEFAULTS,
+    ...Object.fromEntries(Object.entries(STRATA_DEFAULTS).filter(([name, v]) =>
+        typeof v !== "string" || name === "strata_video_mode" || name === "strata_reasoning_effort")),
+};
+
+function fitsConfig(name, v) {
+    if (name === "provider") return PROVIDERS.has(v);
+    if (name === "temperature_policy") return TEMPERATURES.has(v);
+    if (typeof LINK_DEFAULTS[name] === "number") return Number.isFinite(v);
+    return typeof v === (name === "strata_allow_private_network" ? "boolean" : "string");
+}
+
+function linkedConfigValues(saved, literals) {
+    const raw = saved?.widgets_values;
+    if (!Array.isArray(raw) || !Array.isArray(saved.inputs)) return raw;
+    const linked = new Map();
+    for (const pin of saved.inputs) {
+        const name = pin?.widget?.name || pin?.name;
+        if (pin?.link != null && Object.hasOwn(LINK_DEFAULTS, name)) linked.set(name, pin.link);
+    }
+    if (!linked.size || (raw.length === CONFIG_NAMES.length && !raw.includes(null))) return raw;
+    const named = saved.widgets_values_named;
+    for (const order of [CONFIG_NAMES, CONFIG_OLD_NAMES, DECLARATION_OLD]) {
+        const fields = alignLinkedWidgets(order, raw, linked, fitsConfig);
+        if (!fields) continue;
+        const aligned = named && fields.every((v, i) => v === null || named[order[i]] === v);
+        return fields.map((v, i) => {
+            if (v !== null) return v;
+            const name = order[i];
+            const literal = literals?.get(linked.get(name));
+            if (fitsConfig(name, literal)) return literal;
+            return aligned && fitsConfig(name, named[name]) ? named[name] : LINK_DEFAULTS[name];
+        });
+    }
+    return raw;
+}
+
+export function restoreProviderLinks(data) {
+    visitLinkedWidgets(data, "T8LLMProviderConfig", (cfg, literals) => {
+        const values = linkedConfigValues(cfg, literals);
+        if (values !== cfg.widgets_values) cfg.widgets_values = values;
+    });
+}
+
 export function configSavedValues(saved) {
-    const values = saved?.widgets_values;
+    const values = linkedConfigValues(saved);
     const named = saved?.widgets_values_named;
     const marked = saved?.properties?.[SCHEMA] === 1;
     let names;
@@ -89,57 +138,67 @@ export function statusText(status) {
     return `Strata 只读检查：${status.model} · 上下文 ${status.context}\n视觉：${vision} · native：${status.native_verified ? "已核验" : "尚未核验"}\n模型${model}；桥接不控制起停/卸载。`;
 }
 
+function isProviderConfig(node) {
+    return node.comfyClass === "T8LLMProviderConfig" || node.type === "T8LLMProviderConfig";
+}
+
 export function effectiveStrata(node) {
-    if (node.comfyClass === "T8LLMProviderConfig" || node.type === "T8LLMProviderConfig") return node.widgets?.find(w => w.name === "provider")?.value === STRATA_PROVIDER;
-    const input = node.inputs?.find(item => item.name === "provider_config");
-    if (input?.link != null && node.graph) {
-        let linkId = input.link;
-        const visited = new Set();
-        // Reroute is transparent to execution. Resolve it without assuming a
-        // particular host's links container or looping on malformed graphs.
-        for (let depth = 0; linkId != null && depth < 128 && !visited.has(linkId); depth++) {
-            visited.add(linkId);
-            const link = node.graph.links?.get?.(linkId) || node.graph.links?.[linkId];
-            const source = node.graph.getNodeById?.(link?.origin_id);
-            if (!source) break;
-            if (source.type === "Reroute" || source.comfyClass === "Reroute") {
-                linkId = source.inputs?.[0]?.link;
-                continue;
-            }
-            const provider = source.widgets?.find(w => w.name === "provider");
-            if (provider) return provider.value === STRATA_PROVIDER;
-            break;
-        }
-    }
+    if (isProviderConfig(node)) return node.widgets?.find(w => w.name === "provider")?.value === STRATA_PROVIDER;
+    const { choice } = resolveProviderLink(node);
+    if (choice != null) return choice === STRATA_PROVIDER;
     return node.widgets?.find(w => w.name === "api_mode")?.value === STRATA_API_MODE;
+}
+
+// Converted H3 and shared configuration inputs belong to the host. A link can change while
+// Strata is active, so check again before restoring a previous snapshot.
+function linkedH3Widget(node, widget) {
+    return (node.t8UpdateApiMode || isProviderConfig(node)) && widget.origType && widget.type?.startsWith("converted-widget");
 }
 
 export function restoreStrataVisibility(node) {
     for (const widget of node.widgets || []) {
         const state = widget.t8StrataHiddenState;
         if (!state) continue;
+        delete widget.t8StrataHiddenState;
+        if (linkedH3Widget(node, widget)) continue;
         widget.type = state.type; widget.computeSize = state.computeSize; widget.hidden = state.hidden;
         if (widget.element) { widget.element.style.display = state.display; widget.element.hidden = state.elementHidden; }
-        delete widget.t8StrataHiddenState;
     }
 }
 
-function hide(widget) {
+function hide(widget, keepType = false) {
     if (!widget || widget.t8StrataHiddenState) return;
     widget.t8StrataHiddenState = { type: widget.type, computeSize: widget.computeSize, hidden: widget.hidden,
         display: widget.element?.style.display || "", elementHidden: widget.element?.hidden || false };
-    widget.type = "converted-widget"; widget.computeSize = () => [0, -4]; widget.hidden = true;
+    if (!keepType) widget.type = "converted-widget";
+    widget.computeSize = () => [0, -4]; widget.hidden = true;
     if (widget.element) { widget.element.style.display = "none"; widget.element.hidden = true; }
 }
 
 export function updateStrataVisibility(node) {
     const strata = effectiveStrata(node);
-    const config = node.comfyClass === "T8LLMProviderConfig" || node.type === "T8LLMProviderConfig";
+    const config = isProviderConfig(node);
+    const local = config && node.widgets?.find(w => w.name === "provider")?.value === "Local Qwen";
     for (const widget of node.widgets || []) {
-        if (widget.t8OwnProviderActionVisibility) continue;
-        if (config && widget.name.startsWith("strata_") && !strata) hide(widget);
-        if (strata && (widget.name.startsWith("local_") || ["api_key", "credential_alias", "ai_workshop_model", "custom_model", "openai_base_url", "openai_video_urls", "temperature_policy", "extra_parameters_json"].includes(widget.name)
-            || /获取.*API Key|扫描本地 GGUF|检查本地 Qwen|本地 GGUF 安装|模型路径：|(?:安装|获取).*Wheel/.test(widget.name))) hide(widget);
+        if (widget.t8OwnProviderActionVisibility || linkedH3Widget(node, widget)) continue;
+        if (config) {
+            // Expose the active provider's selectors without opening the native
+            // advanced group. Keep connected sockets available on mode changes.
+            const model = widget.name === "local_model" || widget.name === "local_mmproj";
+            if (model || widget.name === "strata_url" || widget.name === "strata_model") {
+                const advanced = model ? !local : !strata;
+                widget.advanced = advanced;
+                if (widget.options && "advanced" in widget.options) widget.options.advanced = advanced;
+            }
+            if (node.inputs?.some(pin => pin?.link != null &&
+                (pin.name === widget.name || pin.widget?.name === widget.name))) continue;
+            // Vue renders a converted-widget as a socket even when hidden.
+            if (widget.name.startsWith("strata_") && !strata) hide(widget, widget.visibility);
+        }
+        if (strata && (widget === node.t8ApiKeySecureWidget || widget.name.startsWith("local_") || ["api_key", "credential_alias", "ai_workshop_model", "custom_model", "openai_base_url", "openai_video_urls", "temperature_policy", "extra_parameters_json"].includes(widget.name)
+            || /获取.*API Key|扫描本地 GGUF|检查本地 Qwen|本地 GGUF 安装|模型路径：|(?:安装|获取).*Wheel/.test(widget.name))) {
+            hide(widget, (config || node.t8UpdateApiMode) && widget.visibility);
+        }
         if (widget === node.t8StrataNoticeWidget && !strata) hide(widget);
     }
     node.setDirtyCanvas?.(true, true);

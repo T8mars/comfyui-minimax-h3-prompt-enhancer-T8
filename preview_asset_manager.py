@@ -116,8 +116,7 @@ class PreviewAssetManager:
         self.download_root = self.cache_root / "downloads"
         self._shard_locks: dict[str, asyncio.Lock] = {}
         self._full_install_task: asyncio.Task[Any] | None = None
-        self._channel_cache_key: tuple[Any, ...] | None = None
-        self._channel_cache: dict[str, Any] | None = None
+        self._channel_cache: tuple[tuple[Any, ...], dict[str, Any]] | None = None
 
     def settings(self) -> dict[str, Any]:
         result: dict[str, Any] = {"mode": "on_demand"}
@@ -222,14 +221,14 @@ class PreviewAssetManager:
             if path.is_file():
                 stat = path.stat()
                 cache_key = (str(path), stat.st_mtime_ns, stat.st_size, allowed_digest)
-                if self._channel_cache_key == cache_key and self._channel_cache is not None:
-                    return self._channel_cache
+                snapshot = self._channel_cache
+                if snapshot is not None and snapshot[0] == cache_key:
+                    return snapshot[1]
                 try:
                     channel = self._read_channel_file(path, allowed)
                 except PreviewAssetError:
                     continue
-                self._channel_cache_key = cache_key
-                self._channel_cache = channel
+                self._channel_cache = (cache_key, channel)
                 return channel
         raise PreviewAssetError("No compatible preview asset channel is installed")
 
@@ -244,10 +243,13 @@ class PreviewAssetManager:
             preview = self.channel(allowed)["_preview_index"][case_id]
         except (PreviewAssetError, KeyError):
             return None
+        return self._cached_preview(preview, verify_hash=verify_hash)
+
+    def _cached_preview(self, preview: dict[str, Any], *, verify_hash: bool) -> tuple[Path, dict[str, Any]] | None:
         path = _safe_child(self.files_root, self.files_root / str(preview["file"]))
-        if not path.is_file() or path.stat().st_size != int(preview["bytes"]):
-            return None
         try:
+            if not path.is_file() or path.stat().st_size != int(preview["bytes"]):
+                return None
             with path.open("rb") as handle:
                 if handle.read(6) not in {b"GIF87a", b"GIF89a"}:
                     return None
@@ -258,11 +260,23 @@ class PreviewAssetManager:
         return path, {**preview, "_template_kind": "cache", "_path": path}
 
     def availability(self, case_id: str, allowed: dict[str, dict[str, Any]]) -> dict[str, Any]:
-        cached = self.cached_path(case_id, allowed, verify_hash=False)
         try:
             preview = self.channel(allowed)["_preview_index"].get(case_id)
         except PreviewAssetError:
             preview = None
+        return self._availability(case_id, preview)
+
+    def catalog_availability(self, allowed: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+        # Validate the channel against the whole catalog once per request.
+        try:
+            index = self.channel(allowed)["_preview_index"]
+        except PreviewAssetError:
+            index = {}
+        exists = self.files_root.is_dir()
+        return {key: self._availability(key, index.get(key), exists) for key in allowed}
+
+    def _availability(self, case_id: str, preview: dict[str, Any] | None, cache_present: bool = True) -> dict[str, Any]:
+        cached = self._cached_preview(preview, verify_hash=False) if preview and cache_present else None
         return {
             "cached": cached is not None,
             "downloadable": preview is not None,
@@ -280,12 +294,11 @@ class PreviewAssetManager:
             downloadable = 0
         cached_count = 0
         cached_bytes = 0
-        if channel:
-            for case_id in channel["_preview_index"]:
-                resolved = self.cached_path(case_id, allowed, verify_hash=False)
-                if resolved:
+        if channel and self.files_root.is_dir():
+            for preview in channel["_preview_index"].values():
+                if self._cached_preview(preview, verify_hash=False):
                     cached_count += 1
-                    cached_bytes += resolved[0].stat().st_size
+                    cached_bytes += int(preview["bytes"])
         return {
             "mode": self.settings()["mode"],
             "channel_version": version,
@@ -471,7 +484,6 @@ class PreviewAssetManager:
             os.replace(temporary, self.channel_path)
         except OSError as exc:
             raise PreviewAssetError(f"Cannot save the preview update channel: {exc}") from exc
-        self._channel_cache_key = None
         self._channel_cache = None
         return channel
 

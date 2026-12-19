@@ -25,10 +25,26 @@ CREATION_CAUSAL = "因果动作优化 / Causal"
 CREATION_OPTIONS = [CREATION_OFF, CREATION_CAUSAL]
 BASE_FIELDS = ("integrated_multimodal_description", "overall_soundscape", "non_diegetic_music")
 REF_FIELDS = ("subject_definitions", "summary", "retention_analysis", "detailed_description", *BASE_FIELDS[1:])
-FIELD_RE = re.compile(r"(?mi)^[ \t]*(" + "|".join(dict.fromkeys((*BASE_FIELDS, *REF_FIELDS))) + r")[ \t]*:")
-LITERAL_RE = re.compile(r'<d\b[^>]*>.*?(?:</d>|$)|"(?:\\.|[^"\\])*"|“[^”]*”|‘[^’]*’', re.I | re.S)
+# Match str.splitlines() boundaries without normalizing user text: masked
+# offsets must still index the original native prompt, including CRLF.
+FIELD_RE = re.compile(
+    r"(?i)(?:\A|(?<=[\r\n\v\f\x1c-\x1e\x85\u2028\u2029]))[ \t]*("
+    + "|".join(dict.fromkeys((*BASE_FIELDS, *REF_FIELDS))) + r")[ \t]*:"
+)
+# A Latin contraction is not a closing quote. Do not use \w here:
+# in Chinese, the closing quote is often between two adjacent Han characters.
+LITERAL_RE = re.compile(r'<d\b[^>]*>.*?(?:</d>|$)|"(?:\\.|[^"\\])*"|“[^”]*”|‘(?:[^’]|(?<=[a-z])’(?=[a-z]))*’', re.I | re.S)
+# Preserve explicitly introduced display copy without treating arbitrary
+# apostrophes or single quotes around the whole response as control escapes.
+_DISPLAY = re.compile(
+    r"((?:\b(?:reads?|displays?|shows?|says?)\b(?:[ \t]+(?:the[ \t]+)?(?:exact[ \t]+)?text\b)?"
+    r"|写着|显示(?:为)?|标有)\s*(?:[:：]\s*)?)"
+    # Display copy can span lines. An apostrophe in "It's" must not
+    # close an unfinished sign and hide an intervening real shot.
+    r"('(?:\\.|[^'\\]|(?<=[a-z])'(?=[a-z]))*'(?![a-z]))", re.I | re.S,
+)
 SHOT_RE = re.compile(r"\[\s*Shot\s*(\d+)\s*\]", re.I)
-CUT_RE = re.compile(r"[ \t\r\n]*At[ \t]+(\d{2}):(\d{2})\.(\d{3})(?![\d.])(?P<comma>,)", re.I)
+CUT_RE = re.compile(r"\s*At[ \t]+(\d{2}):(\d{2})\.(\d{3})(?![\d.])(?P<comma>,)", re.I)
 LABEL_RE = re.compile(r"<(Subject|Picture|Video|Audio)\s+([1-9]\d*)>", re.I)
 SPEAKER_RE = re.compile(r"\(\s*(S[1-9]\d*(?:\s*,\s*S[1-9]\d*)*)\s*\)", re.I)
 SPEECH_RE = re.compile(r"(?:说(?:道|原句|台词)?|喊道|低语|对白|台词|原句|歌词|旁白|says?|sings?|dialogue|lyrics?|whispers?)", re.I)
@@ -72,8 +88,22 @@ def normalize_creation(value: Any = CREATION_OFF) -> str:
     return aliases.get(value, value)
 
 
+def _masked_literal(value: str) -> str:
+    # Preserve offsets and line breaks, but a closing delimiter is not blank:
+    # a trailing "summary:" cannot start a field or join two halves of [Shot N].
+    return re.sub(r"[^\r\n]", " ", value[:-1]) + "\ufffc"
+
+
 def mask_literals(text: str) -> str:
-    return LITERAL_RE.sub(lambda m: re.sub(r"[^\r\n]", " ", m.group()), text)
+    masked = LITERAL_RE.sub(lambda m: _masked_literal(m.group()), text)
+    # Native cleanup, shot validation and free punctuation repair must all
+    # use identical offsets, including contractions inside quoted signage.
+    masked = _DISPLAY.sub(lambda m: m[1] + _masked_literal(m[2]), masked)
+    # Keep the all-quoted response blank for the language detector: wrapping
+    # a whole answer in quotes must not bypass its language check.
+    if "\ufffc" in masked and not masked.replace("\ufffc", "").strip():
+        return masked.replace("\ufffc", " ")
+    return masked
 
 
 @dataclass(frozen=True)
@@ -170,7 +200,7 @@ def protected_text(source: str) -> list[ProtectedText]:
         speech = list(SPEECH_RE.finditer(context))
         visible = list(VISIBLE_RE.finditer(context))
         kind = "vocal" if speech and (not visible or speech[-1].start() > visible[-1].start()) else "visible" if visible else "quoted"
-        if re.search(r"\b(?:sign|screen|caption|title|label|billboard|poster|display)\s+(?:(?:clearly|plainly)\s+)?says?\s*$", context, re.I):
+        if re.search(r"\b(?:sign|screen|caption|title|label|billboard|poster|display)\s+(?:(?:clearly|plainly)\s+)?says?\s*(?:[:：]\s*)?$", context, re.I):
             kind = "visible"
         words = value[1:-1]
         if value.startswith('"'):
@@ -294,16 +324,29 @@ def check_h3(text: str, *, task_type: str = "", duration: float = 0, shot_count:
     numbers = [int(s.group(1)) for s in shots]
     if body.strip() and not shots:
         issues.append(_issue("h3_missing_first_shot", "正文缺少真实 [Shot 1]，不能用分析或原文中的标签代替。"))
-    if numbers and numbers != list(range(1, len(numbers) + 1)):
+    # Relay compares the actual label, not its integer value ("01" != "1").
+    if any(shot.group(1) != str(i) for i, shot in enumerate(shots, 1)):
         issues.append(_issue("shot_sequence", "镜头编号须从 1 连续递增。"))
     if shot_count and len(shots) != shot_count:
         issues.append(_issue("shot_count_mismatch", "正文镜头数量不符合用户固定值。"))
+    if re.match(r"\s*At\s+\d{2}:\d{2}\.\d{3}(?!\d)", body, re.I):
+        issues.append(_issue("h3_shot_timecode", "正文不能以切点时间码开头；首镜头无时间码。"))
     cuts: list[float] = []
     for index, shot in enumerate(shots):
-        time = CUT_RE.match(masked, shot.end())
-        any_at = re.match(r"\s*At\b", masked[shot.end():], re.I)
-        if (index == 0 and any_at) or (index > 0 and (not time or int(time.group(2)) >= 60)):
+        # Match the clock on the real text, as in Relay. A masked literal
+        # is not whitespace, and "At the station" is not an opening clock.
+        time = CUT_RE.match(body, shot.end())
+        # Explicit AM/PM denotes scene time, not a cut. Do not exempt an
+        # actual MM:SS.mmm timestamp just because prose mentions PM later.
+        opening_clock = index == 0 and re.match(r"\s*At\s+\d+:\d+(?!\d|\s*[ap]\.?m\b)", body[shot.end():], re.I)
+        if opening_clock or (index > 0 and (not time or int(time.group(2)) >= 60)):
             issues.append(_issue("h3_shot_timecode", "首镜头无时间码；后续切点须使用 At MM:SS.mmm,（ASCII逗号）。"))
+        # As in Relay, locate labels in masked text but inspect the original
+        # slice: a quoted sign can be the entire shot, a bare clock cannot.
+        start = time.end() if time else shot.end()
+        end = shots[index + 1].start() if index + 1 < len(shots) else len(body)
+        if not body[start:end].strip():
+            issues.append(_issue("shot_sequence", f"[Shot {shot.group(1)}] 只有标签或切点，缺少镜头内容。"))
         if index > 0 and time and int(time.group(2)) < 60:
             cuts.append(int(time.group(1)) * 60 + int(time.group(2)) + int(time.group(3)) / 1000)
     if any(now <= before for before, now in zip([0.0, *cuts], cuts)):
@@ -454,16 +497,26 @@ def check_h3(text: str, *, task_type: str = "", duration: float = 0, shot_count:
             "unchecked": unchecked, "detected_shots": len(shots)}
 
 
-def _shot_timecode_edits(masked: str) -> list[tuple[int, int, str]]:
-    return [(match.start("comma"), match.end("comma"), ",") for match in re.finditer(
-        r"\[Shot\s+(?!1\])[1-9]\d*\]\s+At\s+\d{2}:[0-5]\d\.\d{3}(?P<comma>，|(?=[ \t]+[^,]))",
-        masked, re.I,
-    )]
+_REPAIRABLE_CUT = re.compile(
+    r"\s*At[ \t]+\d{2}:[0-5]\d\.\d{3}(?P<comma>[ \t]*[,，]|(?=[ \t]+[^ \t\r\n,，]))",
+    re.I,
+)
+
+
+def _shot_timecode_edits(text: str, masked: str) -> list[tuple[int, int, str]]:
+    edits = []
+    for shot in SHOT_RE.finditer(masked):
+        if shot[1] == "1":
+            continue
+        cut = _REPAIRABLE_CUT.match(text, shot.end())
+        if cut and cut["comma"] != ",":
+            edits.append((*cut.span("comma"), ","))
+    return edits
 
 
 def repair_shot_timecodes(text: str) -> str:
     """Normalize only a located cut comma; preserve timestamps and all literals."""
-    for start, end, replacement in reversed(_shot_timecode_edits(mask_literals(text))):
+    for start, end, replacement in reversed(_shot_timecode_edits(text, mask_literals(text))):
         text = text[:start] + replacement + text[end:]
     return text
 
@@ -479,7 +532,7 @@ def repair_protocol(text: str, *, task_type: str = "", duration: float = 0) -> t
         next_shot = SHOT_RE.search(mask_literals(after))
         if first_literal and first_literal.group().lower().startswith("<d") and (not next_shot or first_literal.start() < next_shot.start()):
             edits.append((match.start(), match.end(), "(" + re.sub(r"\s+", "", match.group(1)).replace("，", ",") + ")"))
-    edits.extend(_shot_timecode_edits(masked))
+    edits.extend(_shot_timecode_edits(text, masked))
     for start, end, replacement in sorted(edits, reverse=True):
         text = text[:start] + replacement + text[end:]
     changes = ["located_protocol_punctuation"] if edits else []

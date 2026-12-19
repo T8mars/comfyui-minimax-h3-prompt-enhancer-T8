@@ -14,8 +14,16 @@ from typing import Any
 
 try:
     from .h3_hybrid import HYBRID, HYBRID_ALIASES, is_reference_task
+    from .h3_quality import (
+        BASE_FIELDS as _BASIC_FIELDS, REF_FIELDS as _REFERENCE_FIELDS,
+        CUT_RE, FIELD_RE, SHOT_RE, alignment_sentence, mask_literals, repair_shot_timecodes,
+    )
 except ImportError:
     from h3_hybrid import HYBRID, HYBRID_ALIASES, is_reference_task
+    from h3_quality import (
+        BASE_FIELDS as _BASIC_FIELDS, REF_FIELDS as _REFERENCE_FIELDS,
+        CUT_RE, FIELD_RE, SHOT_RE, alignment_sentence, mask_literals, repair_shot_timecodes,
+    )
 
 
 NORMAL = "普通增强 / Normal"
@@ -23,16 +31,10 @@ RELAY = "Prompt Relay 编排"
 FPS = 24
 MAX_EVENTS = 32
 MIN_EVENT_FRAMES = 5
-_BASIC_FIELDS = (
-    "integrated_multimodal_description", "overall_soundscape", "non_diegetic_music",
-)
-_REFERENCE_FIELDS = (
-    "subject_definitions", "summary", "retention_analysis", "detailed_description",
-    "overall_soundscape", "non_diegetic_music",
-)
 _RANGE = re.compile(
     r"^\s*([0-9]+(?:\.[0-9]+)?)\s*[-:–—]\s*([0-9]+(?:\.[0-9]+)?)\s*$"
 )
+_OPENING_TIMECODE = re.compile(r"\s*At\s+\d{2}:\d{2}\.\d{3}(?!\d)", re.IGNORECASE)
 _LINE_BREAKS = frozenset("\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029")
 
 
@@ -43,6 +45,9 @@ def _error(message: str) -> ValueError:
 def _nonempty(value: Any, name: str, *, single_line: bool = False) -> str:
     if not isinstance(value, str) or not value.strip():
         raise _error(f"{name} must be a non-empty string / 必须为非空文本。")
+    # JSON allows lone surrogate escapes, but the downstream UTF-8 plan does not.
+    if re.search(r"[\ud800-\udfff]", value):
+        raise _error(f"{name} contains an unpaired Unicode surrogate.")
     # Check before stripping: even a trailing line break violates the contract.
     if single_line and ("|" in value or any(c in _LINE_BREAKS for c in value)):
         raise _error(
@@ -137,7 +142,7 @@ This replaces only the outer plain-text response format. All official H3 core,
 language-profile, reference, factual and exact-dialogue rules remain in force.
 Return one JSON object and no commentary with exactly these keys:
 {{"global_prompt":"stable full-film constraints", "events":[{{"prompt":"current event", "end_state":"settled state after the event", "weight":1}}], "native_prompt":"the COMPLETE original official-format H3 prompt"}}
-Task: {task}. Requested duration: {duration:g} seconds; delivery: {delivery} frames
+Task: {task}. Requested duration: {duration} seconds; delivery: {delivery} frames
 at 24 FPS, ending at {_seconds(delivery)} seconds. {count_rule}
 {timing}
 - global_prompt contains only persistent identity, appearance, style, shared scene
@@ -181,15 +186,40 @@ def _invalid_constant(value):
     raise _error(f"JSON contains non-finite number {value}; use finite positive weights.")
 
 
+def _json_integer(value: str) -> int:
+    # Weight validation requires finite binary64 values. More than 309
+    # integer digits cannot fit, even on Python builds without an int limit.
+    if len(value.lstrip("-")) > 309:
+        raise _error("JSON integer is too large; use finite positive weights.")
+    return int(value)
+
+
+def unwrap_relay_response(text):
+    """Expose the same JSON to the compiler and the free vocal/quality pass.
+
+    Do not reserialize: dialogue, duplicate keys and exact numeric tokens
+    must reach the existing parser intact. Never extract a partial answer.
+    """
+    if not isinstance(text, str):
+        return text
+    candidate = text.strip()
+    if candidate.startswith("\ufeff"):
+        text = candidate = candidate[1:].strip()
+    if candidate.startswith("```"):
+        fence = re.fullmatch(r"```(?:json)?(.*)```", candidate, re.I | re.S)
+        if fence:
+            body = fence.group(1).strip().lstrip("\ufeff").strip()
+            if body.startswith("{") and body.endswith("}"):
+                return body
+    return text
+
+
 def _parse(text: Any) -> dict:
-    raw = _nonempty(text, "response").strip()
+    raw = _nonempty(unwrap_relay_response(text), "response").strip()
     if raw.startswith("```"):
-        fence = re.fullmatch(r"```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```", raw, re.IGNORECASE)
-        if fence is None:
-            raise _error("Malformed JSON code fence; return exactly one JSON object.")
-        raw = fence.group(1)
+        raise _error("Malformed JSON code fence; return exactly one JSON object.")
     try:
-        result = json.loads(raw, object_pairs_hook=_pairs, parse_constant=_invalid_constant)
+        result = json.loads(raw, object_pairs_hook=_pairs, parse_constant=_invalid_constant, parse_int=_json_integer)
     except (json.JSONDecodeError, RecursionError) as exc:
         raise _error("Response is not valid JSON; return global_prompt, events and native_prompt, with no surrounding prose.") from exc
     if not isinstance(result, dict) or not {"global_prompt", "events", "native_prompt"} <= set(result):
@@ -216,20 +246,64 @@ def relay_language_sections(text: Any) -> tuple[str, ...]:
     return tuple(value for value in sections if isinstance(value, str) and value.strip())
 
 
-def _native(value: Any, task: str) -> str:
+def _native(value: Any, task: str, duration: float, delivery: int, warnings: list[str]) -> str:
     native = _nonempty(value, "native_prompt")
     if native.lstrip().startswith(("{", "[", "```")):
         raise _error("native_prompt must be the original plain official H3 text, not JSON or a code fence.")
     fields = _REFERENCE_FIELDS if is_reference_task(task) else _BASIC_FIELDS
-    recognized = tuple(dict.fromkeys((*_BASIC_FIELDS, *_REFERENCE_FIELDS))) if task == HYBRID else fields
-    pattern = re.compile(r"^[ \t]*(" + "|".join(recognized) + r")[ \t]*:", re.MULTILINE)
-    matches = list(pattern.finditer(native))
+    # Match every official header (including other task types), but never
+    # parse a literal sign or dialogue as a real field, shot or timecode.
+    visible = mask_literals(native)
+    matches = list(FIELD_RE.finditer(visible))
     if [match.group(1) for match in matches] != list(fields):
         raise _error("native_prompt requires each official field once in order: " + ", ".join(fields))
     for index, match in enumerate(matches):
         end = matches[index + 1].start() if index + 1 < len(matches) else len(native)
         if not native[match.end():end].strip():
             raise _error(f"native_prompt field {match.group(1)} cannot be empty.")
+    # Relay events and native shots are independent. Only inspect the native
+    # description, not keyframe metadata, subject definitions or audio sections.
+    body_index = fields.index("detailed_description") if is_reference_task(task) else 0
+    body = native[matches[body_index].end():matches[body_index + 1].start()]
+    # The free protocol pass can repair a missing/Chinese comma. Validate
+    # that parseable time without changing the native output or forcing a retry.
+    body = repair_shot_timecodes(body)
+    visible_body = mask_literals(body)
+    shots = list(SHOT_RE.finditer(visible_body))
+    if _OPENING_TIMECODE.match(body):
+        raise _error("native_prompt must not begin with a timecode before [Shot 1].")
+    if not shots:
+        # Preserve legacy unlabelled single-shot prose without a paid retry.
+        warnings.append("native_prompt 正文缺少 [Shot 1]；无法核验原生镜头数和切点，Relay 事件数不是镜头数。")
+    # Rounding a fractional duration to 24 FPS can move the start of padding
+    # earlier. Neither that padding nor a rounded-up frame extends the request.
+    cut_limit = min(duration, delivery / FPS)
+    previous_cut = 0.0
+    for number, shot in enumerate(shots, 1):
+        if shot.group(1) != str(number):
+            raise _error("native_prompt shot numbers must be consecutive from [Shot 1].")
+        # Locate shot labels in masked text, then anchor to the actual text:
+        # dialogue/lettering before a cut cannot be treated as whitespace.
+        if number == 1 and _OPENING_TIMECODE.match(body, shot.end()):
+            raise _error("native_prompt [Shot 1] must not start with a timecode.")
+        cut = CUT_RE.match(body, shot.end())
+        if number > 1 and not cut:
+            raise _error("native_prompt needs an At MM:SS.mmm, cut for each shot after [Shot 1].")
+        if cut:
+            minutes, seconds, milliseconds = map(int, cut.groups()[:3])
+            boundary = ((minutes * 60 + seconds) * 1000 + milliseconds) / 1000
+            if seconds >= 60 or not previous_cut < boundary < cut_limit:
+                raise _error("native_prompt cuts must increase strictly within delivery, excluding padding.")
+            previous_cut = boundary
+        # Mask only for locating protocol. A shot consisting entirely of
+        # dialogue or lettering is not empty. Use matching offsets after repair.
+        start = cut.end() if cut else shot.end()
+        end = shots[number].start() if number < len(shots) else len(body)
+        if not body[start:end].strip():
+            raise _error(f"native_prompt [Shot {number}] has no content after its label or cut.")
+    alignment = alignment_sentence(task, duration, len(shots) or 1)
+    if native[:matches[0].start()].strip() != alignment or (task in {"FL2VA", "L2VA"} and not shots):
+        raise _error("native_prompt alignment must match the task, last shot and requested delivery duration.")
     return native  # Do not reformat, translate or replace the ordinary output.
 
 
@@ -265,7 +339,8 @@ def compile_relay_response(text, duration_seconds, event_count=0, time_ranges=""
         raise _error("event_count does not match the number of explicit time_ranges.")
     data = _parse(text)
     global_prompt = _nonempty(data["global_prompt"], "global_prompt").strip()
-    native = _native(data["native_prompt"], task)
+    authoring_warnings = []
+    native = _native(data["native_prompt"], task, duration, delivery, authoring_warnings)
     events = data["events"]
     if not isinstance(events, list) or not 1 <= len(events) <= MAX_EVENTS:
         raise _error("events must be a list containing 1..32 event objects; automatic count is not a zero-event bypass.")
@@ -273,7 +348,6 @@ def compile_relay_response(text, duration_seconds, event_count=0, time_ranges=""
     if expected_count and len(events) != expected_count:
         raise _error(f"Expected {expected_count} events, received {len(events)}; do not change the user's event count.")
     weights, prompts, states = [], [], []
-    authoring_warnings = []
     if set(data) - {"global_prompt", "events", "native_prompt"}:
         authoring_warnings.append("响应的额外顶层字段未用于执行；仅使用 global_prompt、events、native_prompt。")
     for index, event in enumerate(events, 1):

@@ -186,3 +186,57 @@ export function syncNamedWidgetSerialization(serialized, names) {
         names.map((name, index) => [name, serialized.widgets_values[index]]),
     );
 }
+
+// Defaults for linked selectors without a saved literal or named backup.
+export const LOCAL_WIDGET_DEFAULTS = {
+    local_model: "Qwen3.8-27B-Q4_K_M.gguf", local_mmproj: "AUTO（自动匹配）",
+    local_context_size: 32768, local_max_tokens: 16384, local_video_sample_fps: 2,
+    local_think_mode: "关闭（推荐，速度优先）", local_reasoning_effort: "medium",
+    local_unload_policy: "执行后卸载（推荐）", local_comfy_memory_policy: "AUTO（显存不足时释放）",
+};
+
+// Track each possible offset once per field, not all subsets of connected
+// sockets. Only accept a layout if every possible alignment agrees on the
+// unlinked values. A linked slot can be present, null, or missing entirely.
+export function alignLinkedWidgets(order, raw, linked, fits) {
+    const missing = order.length - raw.length;
+    if (missing < 0 || missing > order.filter(name => linked.has(name)).length) return;
+    // A real null (e.g. a socket-only key) must not look ambiguous.
+    const ambiguous = Symbol();
+    let rows = new Map([[0, []]]);
+    for (const name of order) {
+        const next = new Map();
+        function add(offset, row) {
+            const prev = next.get(offset);
+            if (!prev) next.set(offset, row);
+            else row.forEach((v, i) => { if (v !== prev[i]) prev[i] = ambiguous; });
+        }
+        for (const [offset, row] of rows) {
+            const v = raw[offset];
+            if (linked.has(name) && row.length - offset < missing) add(offset, [...row, null]);
+            if (fits(name, v) || (v === null && linked.has(name))) add(offset + 1, [...row, v]);
+        }
+        if (!next.size) return;
+        rows = next;
+    }
+    const fields = rows.get(raw.length);
+    if (!fields || fields.some((v, i) => v === ambiguous && !linked.has(order[i]))) return;
+    return fields.map(v => v === ambiguous ? null : v);
+}
+
+// Native PrimitiveNode inherits its target widget during graph startup. Read
+// the saved literal before that step, scoped to the same graph and link ID.
+export function visitLinkedWidgets(data, type, visit) {
+    const nested = data?.definitions?.subgraphs;
+    for (const graph of [data, ...(Array.isArray(nested) ? nested : [])]) {
+        if (!Array.isArray(graph?.nodes)) continue;
+        const targets = graph.nodes.filter(n => n?.type === type);
+        if (!targets.length) continue;
+        const literals = new Map();
+        for (const n of graph.nodes) {
+            if (n?.type !== "PrimitiveNode" || !Array.isArray(n.outputs?.[0]?.links)) continue;
+            for (const id of n.outputs[0].links) literals.set(id, n.widgets_values?.[0]);
+        }
+        for (const node of targets) visit(node, literals);
+    }
+}

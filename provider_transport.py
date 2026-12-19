@@ -45,6 +45,7 @@ def seedance_preconnect_failure(error: requests.RequestException) -> bool:
     return False
 
 
+_INTERRUPTED_REASONS = ("length", "max_tokens", "content_filter")
 _THINK_BLOCK_PATTERN = re.compile(
     r"<think(?:\s[^>]*)?>.*?</think\s*>",
     re.IGNORECASE | re.DOTALL,
@@ -52,7 +53,7 @@ _THINK_BLOCK_PATTERN = re.compile(
 _LEADING_THINK_END_PATTERN = re.compile(r"^\s*</think\s*>\s*", re.IGNORECASE)
 _UNCLOSED_THINK_PATTERN = re.compile(r"<think(?:\s[^>]*)?>", re.IGNORECASE)
 _JSON_FENCE_PATTERN = re.compile(
-    r"\A```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t]*\Z", re.IGNORECASE
+    r"```(?:json)?(.*)```", re.IGNORECASE | re.DOTALL
 )
 
 
@@ -81,15 +82,36 @@ def _complete_json_content(text: str) -> bool:
     This is a preservation gate, not a schema validator. Callers still reject
     duplicate fields, nonstandard constants and invalid task contracts.
     """
-    candidate = text.strip()
+    candidate = text.strip().lstrip("\ufeff").strip()
     fence = _JSON_FENCE_PATTERN.fullmatch(candidate)
     if fence:
-        candidate = fence.group(1)
+        candidate = fence.group(1).strip().lstrip("\ufeff")
     try:
         json.loads(candidate)
         return True
     except (ValueError, TypeError, RecursionError):
         return False
+
+
+_H3_HEADER = re.compile(r"(?im)^[ \t\ufeff]*(?:integrated_multimodal_description|subject_definitions|detailed_description)\s*:")
+
+
+def _clean_native_h3(text: str) -> str:
+    # The native H3 prompt is not JSON. Its dialogue and displayed lettering
+    # must survive paired or open tag literals before node-level processing.
+    if __package__:
+        from .h3_native_output import mask_response_literals
+    else:
+        from h3_native_output import mask_response_literals
+    masked = mask_response_literals(text)
+    chunks = []
+    pos = 0
+    for match in _THINK_BLOCK_PATTERN.finditer(masked):
+        chunks.append(text[pos:match.start()])
+        pos = match.end()
+    unclosed = _UNCLOSED_THINK_PATTERN.search(masked, pos)
+    chunks.append(text[pos:unclosed.start() if unclosed else len(text)])
+    return "".join(chunks).strip() if pos or unclosed else text
 
 
 def strip_inline_reasoning(content: str) -> str:
@@ -100,6 +122,8 @@ def strip_inline_reasoning(content: str) -> str:
     no think marker is present; when one is present, return only the final text.
     """
     text = str(content)
+    if not re.search(r"</?think\b", text, re.I):
+        return text
     # JSON string literals may themselves be exact visible copy, including
     # paired or unclosed <think> tags. Never silently delete such user data.
     if _complete_json_content(text):
@@ -113,6 +137,18 @@ def strip_inline_reasoning(content: str) -> str:
     leading = _LEADING_THINK_END_PATTERN.sub("", leading)
     if leading != text and _complete_json_content(leading):
         return leading.strip()
+    # Some gateways omit the opening think tag. Preserve quoted lettering
+    # inside a complete final object before removing any more tag pairs.
+    end = re.search(r"</think\s*>", leading, re.I)
+    if end:
+        tail = leading[end.end():].strip().lstrip("\ufeff").strip()
+        if tail.startswith(("{", "```")) and _complete_json_content(tail):
+            return tail
+    if _H3_HEADER.search(leading):
+        answer = _clean_native_h3(leading)
+        if leading == text.lstrip() and answer == leading:
+            return text
+        return answer.strip()
     cleaned = _THINK_BLOCK_PATTERN.sub("", text)
     cleaned = _LEADING_THINK_END_PATTERN.sub("", cleaned)
     unclosed = _UNCLOSED_THINK_PATTERN.search(cleaned)
@@ -126,55 +162,184 @@ def _text_content(value: Any) -> str:
         return value
     if isinstance(value, list):
         return "".join(
-            str(part.get("text", ""))
+            part["text"]
             for part in value
-            if isinstance(part, dict) and part.get("type") in (None, "text")
+            if isinstance(part, dict) and part.get("type") in (None, "text", "output_text")
+            and isinstance(part.get("text"), str)
         )
     return ""
+
+
+class _InvalidStreamData(ValueError):
+    """A damaged stream must not be published as a successful answer."""
+
+
+def _provider_error(event: dict) -> bool:
+    error = event.get("error")
+    refusal = event.get("refusal")
+    return (
+        event.get("type") in ("error", "refusal")
+        or (error is not None and error is not False)
+        or (isinstance(refusal, str) and bool(refusal.strip()))
+    )
+
+
+def _stream_lines(response: Any):
+    # Requests.iter_lines may turn a CRLF split across network chunks into
+    # two line breaks. In SSE the extra blank line terminates a whole event.
+    # Keep UTF-8 as bytes until a complete line is available.
+    if not isinstance(response, requests.Response):
+        yield from response.iter_lines(decode_unicode=False)
+        return
+    line = bytearray()
+    after_cr = False
+    for chunk in response.iter_content(chunk_size=512):
+        if not chunk:
+            continue
+        if after_cr:
+            chunk = chunk.removeprefix(b"\n")
+        after_cr = chunk.endswith(b"\r")
+        for piece in chunk.splitlines(keepends=True):
+            line.extend(piece)
+            if piece.endswith((b"\r", b"\n")):
+                yield bytes(line)
+                line.clear()
+    if line:
+        yield bytes(line)
+
+
+def _primary_choice(choices: list):
+    # An explicit index wins even when a gateway omitted the first item's
+    # index. Keep the positional fallback for legacy unindexed responses.
+    for choice in choices:
+        # JSON false compares equal to 0 in Python, but is not a choice index.
+        index = choice.get("index") if isinstance(choice, dict) else None
+        if index == "0" or (type(index) is int and index == 0):
+            return choice
+    if choices and isinstance(choices[0], dict) and "index" not in choices[0]:
+        return choices[0]
+    return None
+
+
+def _finish_reason(choice: dict) -> str:
+    value = choice.get("finish_reason")
+    return value.strip().lower() if isinstance(value, str) else ""
+
+
+def _choice_failed(choice: dict, *, require_complete: bool = False) -> bool:
+    # Some gateways report a failure only on the selected choice, even
+    # after they have streamed text. Do not surface or retry those fragments.
+    reason = _finish_reason(choice)
+    # Strict callers already translate a filter into ChatCompletionTruncatedError.
+    # Lenient H3 accepts length-limited drafts but not a rejected response.
+    if reason == "content_filter" and not require_complete:
+        return True
+    if reason in ("error", "refusal") or _provider_error(choice):
+        return True
+    for part in (choice.get("delta"), choice.get("message")):
+        if not isinstance(part, dict):
+            continue
+        if _provider_error(part):
+            return True
+        # An explicit error alongside text is not an ignorable media part.
+        content = part.get("content")
+        if isinstance(content, list) and any(
+            isinstance(item, dict) and _provider_error(item) for item in content
+        ):
+            return True
+    return False
+
+
+def _stream_events(response: Any):
+    """Read UTF-8 SSE, including gateways sending complete JSON lines without blank separators."""
+    pending = []
+    try:
+        for raw in _stream_lines(response):
+            line = raw.decode("utf-8") if isinstance(raw, bytes) else str(raw or "")
+            line = line.lstrip("\ufeff").strip()
+            if line.startswith("event:") and line[6:].strip() == "error":
+                raise _InvalidStreamData
+            if line and not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if pending:
+                if line and data != "[DONE]":
+                    pending.append(data)
+                    continue
+                # A blank line terminates the entire SSE event. Never splice
+                # an incomplete JSON object into the next event.
+                yield json.loads("\n".join(pending))
+                pending.clear()
+            if data == "[DONE]":
+                yield data
+                return
+            if data.lower().startswith("error:"):
+                raise _InvalidStreamData
+            if not data.startswith(("{", "[")):
+                continue  # comment, blank separator or non-JSON heartbeat
+            try:
+                event = json.loads(data)
+            except json.JSONDecodeError:
+                pending.append(data)
+            else:
+                yield event
+        if pending:
+            yield json.loads("\n".join(pending))
+    except requests.RequestException:
+        if not pending:
+            raise
+        raise _InvalidStreamData from None
+    except (ValueError, RecursionError):
+        raise _InvalidStreamData from None
 
 
 def _consume_openai_stream(
     response: Any,
     accumulator: _StreamAccumulator,
     on_checkpoint: Callable[[str, bool, str], None] | None,
+    *, require_complete: bool = False,
 ) -> None:
-    # Always request raw bytes and decode SSE as UTF-8 ourselves. Some gateways
-    # omit a charset or advertise an incorrect one; requests may otherwise turn
-    # valid Chinese into Latin-1/cp1252 mojibake before the JSON parser sees it.
-    for raw_line in response.iter_lines(decode_unicode=False):
-        if not raw_line:
-            continue
-        line = raw_line.decode("utf-8", errors="replace") if isinstance(raw_line, bytes) else str(raw_line)
-        line = line.strip()
-        if not line.startswith("data:"):
-            continue
-        data_text = line[5:].strip()
-        if data_text == "[DONE]":
+    last_terminal_delta = None
+    for event in _stream_events(response):
+        if event == "[DONE]":
             accumulator.complete = bool(accumulator.text.strip())
             if accumulator.complete and on_checkpoint is not None:
                 on_checkpoint(strip_inline_reasoning(accumulator.text), True, accumulator.response_id)
-            continue
-        try:
-            event = json.loads(data_text)
-        except (TypeError, ValueError):
-            continue
-        if not isinstance(event, dict):
-            continue
+            return
+        if not isinstance(event, dict) or _provider_error(event):
+            raise _InvalidStreamData
         if not accumulator.response_id:
             accumulator.response_id = str(event.get("id") or "")[:160]
-        for choice in event.get("choices") or []:
-            if not isinstance(choice, dict):
-                continue
+        choices = event.get("choices") or []
+        if not isinstance(choices, list):
+            raise _InvalidStreamData
+        choice = _primary_choice(choices)
+        if choice is not None:
+            if _choice_failed(choice, require_complete=require_complete):
+                raise _InvalidStreamData
             delta = choice.get("delta")
             message = choice.get("message")
-            if isinstance(delta, dict):
-                accumulator.text += _text_content(delta.get("content"))
+            token = _text_content(delta.get("content")) if isinstance(delta, dict) else ""
+            reason = _finish_reason(choice)
+            if token:
+                # Ignore only a replay of a primary delta that already carried
+                # a finish reason. Repeated words in normal deltas are content.
+                if not reason or last_terminal_delta != (reason, token):
+                    accumulator.text += token
+                last_terminal_delta = (reason, token) if reason else None
             elif isinstance(message, dict):
                 # Some compatible gateways answer stream=true with a single
                 # OpenAI message event rather than token deltas.
-                accumulator.text = _text_content(message.get("content"))
-            if choice.get("finish_reason") is not None:
-                accumulator.finish_reason = str(choice["finish_reason"])
+                # A final metadata-only message must not clear prior deltas.
+                answer = _text_content(message.get("content"))
+                if answer.strip():
+                    accumulator.text = answer
+                    last_terminal_delta = None
+            if reason:
+                # Some gateways append a generic stop footer. Never erase an
+                # explicit interruption already reported for the primary choice.
+                if accumulator.finish_reason not in _INTERRUPTED_REASONS:
+                    accumulator.finish_reason = reason
                 accumulator.complete = bool(accumulator.text.strip())
         if on_checkpoint is not None and accumulator.text:
             on_checkpoint(
@@ -272,7 +437,11 @@ def request_chat_completion(
                 return False
 
         try:
-            _consume_openai_stream(response, accumulator, on_checkpoint)
+            _consume_openai_stream(response, accumulator, on_checkpoint, require_complete=require_complete)
+        except _InvalidStreamData:
+            # The request was already accepted. No automatic retry and no
+            # upstream error body in the exception shown to the user.
+            raise invalid_json_error() from None
         except requests.RequestException as error:
             # Once HTTP 200 or any stream bytes arrived, the paid request was
             # accepted. Never resubmit it blindly. A finish marker is enough to
@@ -280,7 +449,7 @@ def request_chat_completion(
             # final connection close.
             if accumulator.text.strip():
                 content = strip_inline_reasoning(accumulator.text)
-                if accumulator.complete and require_complete and accumulator.finish_reason in {"length", "max_tokens", "content_filter"}:
+                if accumulator.complete and require_complete and accumulator.finish_reason in _INTERRUPTED_REASONS:
                     raise ChatCompletionTruncatedError("LLM output was interrupted: " + accumulator.finish_reason) from error
                 if (
                     content.strip()
@@ -295,6 +464,9 @@ def request_chat_completion(
                     on_attempt and on_attempt(attempt, "success_after_valid_stream_disconnect")
                     return ChatTransportResult(content.strip() if strip_result else content, attempt, accumulator.response_id)
                 if accumulator.complete:
+                    # Match clean EOF: a reasoning-only stream is not an answer.
+                    if not content.strip():
+                        raise empty_content_error() from None
                     on_attempt and on_attempt(attempt, "success_after_stream_disconnect")
                     return ChatTransportResult(content.strip() if strip_result else content, attempt, accumulator.response_id)
             raise network_error(error, attempt, ()) from error
@@ -313,7 +485,7 @@ def request_chat_completion(
             accumulator.complete = True
             if on_checkpoint is not None:
                 on_checkpoint(content, True, accumulator.response_id)
-        if require_complete and accumulator.finish_reason in {"length", "max_tokens", "content_filter"}:
+        if require_complete and accumulator.finish_reason in _INTERRUPTED_REASONS:
             raise ChatCompletionTruncatedError("LLM output was interrupted: " + accumulator.finish_reason)
         if not accumulator.complete:
             raise missing_content_error()
@@ -323,15 +495,34 @@ def request_chat_completion(
         return ChatTransportResult(content.strip() if strip_result else content, attempt, accumulator.response_id)
     try:
         try:
-            data = response.json()
-        except ValueError as error:
-            raise invalid_json_error() from error
+            # Without a charset Requests may assume Latin-1 for text/json
+            # or guess an encoding for +json. Decode JSON as strict UTF-8
+            # unless the gateway explicitly selected a legacy charset.
+            json_default = (
+                content_type.partition(";")[0].strip().endswith(("/json", "+json"))
+                and not re.search(r";\s*charset\s*=", content_type)
+            )
+            if isinstance(response, requests.Response) and (
+                json_default or str(response.encoding).lower() in ("utf-8", "utf8", "utf-8-sig")
+            ):
+                data = json.loads(response.content.decode("utf-8-sig"))
+            else:
+                data = response.json()
+        except (ValueError, RecursionError):
+            raise invalid_json_error() from None
+        if isinstance(data, dict) and _provider_error(data):
+            raise invalid_json_error()
         try:
-            content = data["choices"][0]["message"]["content"]
+            choices = data["choices"]
+            choice = _primary_choice(choices) if isinstance(choices, list) else None
+            if choice is not None and _choice_failed(choice, require_complete=require_complete):
+                raise invalid_json_error()
+            content = choice["message"]["content"]
         except (KeyError, IndexError, TypeError) as error:
             raise missing_content_error() from error
-        if require_complete and data["choices"][0].get("finish_reason") in {"length", "max_tokens", "content_filter"}:
-            raise ChatCompletionTruncatedError("LLM output was interrupted: " + str(data["choices"][0]["finish_reason"]))
+        reason = _finish_reason(choice)
+        if require_complete and reason in _INTERRUPTED_REASONS:
+            raise ChatCompletionTruncatedError("LLM output was interrupted: " + reason)
         content = _text_content(content)
         if isinstance(content, str):
             content = strip_inline_reasoning(content)

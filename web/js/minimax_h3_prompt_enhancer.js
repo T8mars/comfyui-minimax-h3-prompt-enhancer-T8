@@ -9,10 +9,16 @@ import {
 import { showRedactedDiagnostics } from "./diagnostics_viewer.mjs";
 import { showProviderCapability } from "./provider_capability_ui.mjs";
 import { addCompletionRecoveryButton } from "./completion_recovery_ui.mjs";
+import { api } from "../../scripts/api.js";
+import { checkH3PreviewQueue, queueH3TextPreview } from "./h3_text_preview.mjs";
+import { RECOVERY_SLOT_PROPERTY } from "./completion_recovery_core.mjs";
+import { ensureAcrossGraphs, ensureWorkflowOwner } from "./h3_image_ui.mjs";
 import { addDirectionalSkillUI, directionalSkillId, directionalSkillLabel, isDirectionalSkillEnabled } from "./h3_directional_skill_ui.mjs";
 import { addQualityUI, qualityLabel, creationLabel } from "./h3_quality_ui.mjs";
 import {
     bindOpenAIProviderPersistence,
+    alignLinkedWidgets,
+    visitLinkedWidgets,
     expandNamedWidgetValues,
     namedWidgetValueMap,
     restoreOpenAIProviderState,
@@ -25,6 +31,7 @@ import {
 
 
 const NODE_ID = "MiniMaxH3PromptEnhancerT8";
+const OWNER_PROPERTY = "t8_h3_video_workflow_owner_v1";
 const SIGN_UP_URL = "https://api.seedance.nz/sign-up?aff=5f4w";
 const AI_WORKSHOP_SIGN_UP_URL = "https://ai.t8star.org/register?aff=dP7j";
 const LOCAL_SKILL_BUNDLE_URL = "https://github.com/T8mars/minimax-h3-prompt-skill-T8";
@@ -142,6 +149,9 @@ const LOCAL_WIDGET_DEFAULTS = {
 
 
 function setWidgetVisible(widget, visible) {
+    // A shared Strata route masks these rows even if Advanced is toggled
+    // or a workflow restores a different fallback mode underneath it.
+    if (widget.t8StrataHiddenState) return;
     // A linked conversion belongs to the host, not this visibility toggle.
     if (widget.origType && widget.type?.startsWith("converted-widget")) return;
     if (!("t8OriginalType" in widget)) {
@@ -260,11 +270,11 @@ function addAdvancedToggle(node, widgets, modeWidget, localWidgets) {
     // One in-node switch owns these rows, not a second fold at the node footer.
     for (const widget of [...localWidgets, ...widgets]) useInlineVisibility(widget);
     // Vue snaps numeric edits relative to min. With 256 + n*1024 a typed
-    // 4096 became 4352. Keep the existing minimum and allow both grids.
+    // 4096 became 4352; even a 256-step grid changes 5000 to 5120.
     const tokens = tuning.find((w) => w.name === "local_max_tokens")?.options;
     if (tokens?.min === 256 && (tokens.step2 === 1024 || tokens.step === 10240)) {
-        tokens.step2 = 256;
-        tokens.step = 2560;
+        tokens.step2 = 1;
+        tokens.step = 10;
     }
     const toggle = node.addWidget(
         "button",
@@ -322,17 +332,18 @@ function addReferenceTemplateBehavior(node, modeWidget, templateWidget) {
 
 
 function addApiModeBehavior(node, modeWidget, baseUrlWidget, videoUrlsWidget, modelWidget, customModelWidget) {
-    const updateModel = () => {
-        const workshop = modeWidget.value === AI_WORKSHOP_API_MODE;
-        const compatible = modeWidget.value === OPENAI_API_MODE;
+    // Native combos may announce the next selection before committing .value.
+    const updateModel = (mode = modeWidget.value, model = modelWidget.value) => {
+        const workshop = mode === AI_WORKSHOP_API_MODE;
+        const compatible = mode === OPENAI_API_MODE;
         setWidgetVisible(modelWidget, workshop);
-        setWidgetVisible(customModelWidget, compatible || (workshop && modelWidget.value === CUSTOM_MODEL_OPTION));
+        setWidgetVisible(customModelWidget, compatible || (workshop && model === CUSTOM_MODEL_OPTION));
         customModelWidget.label = compatible ? "OpenAI 模型 ID（必填）" : "AI工坊自定义模型 ID";
     };
     const originalModelCallback = modelWidget.callback;
     modelWidget.callback = function (value) {
         originalModelCallback?.apply(this, arguments);
-        updateModel();
+        updateModel(modeWidget.value, value);
         resizeNode(node);
     };
     const update = (mode = modeWidget.value) => {
@@ -346,18 +357,19 @@ function addApiModeBehavior(node, modeWidget, baseUrlWidget, videoUrlsWidget, mo
         setWidgetVisible(baseUrlWidget, compatible);
         setWidgetVisible(videoUrlsWidget, compatible);
         node.t8UpdateAdvanced(mode);
-        updateModel();
+        updateModel(mode);
+        const cloud = !local && mode !== "Strata 本地服务（桥接）";
         if (node.t8SignUpWidget) {
-            setWidgetVisible(node.t8SignUpWidget, !compatible && !local);
+            setWidgetVisible(node.t8SignUpWidget, cloud && !compatible);
             const signupLabel = mode === AI_WORKSHOP_API_MODE
                 ? "🔑 获取 AI 工坊 API Key"
                 : "🔑 获取贞贞 API Key";
             node.t8SignUpWidget.label = signupLabel;
             node.t8SignUpWidget.name = signupLabel;
         }
-        if (node.t8ApiKeySecureWidget) setWidgetVisible(node.t8ApiKeySecureWidget, !local);
+        if (node.t8ApiKeySecureWidget) setWidgetVisible(node.t8ApiKeySecureWidget, cloud);
         if (node.t8LocalQwenStatusWidget) setWidgetVisible(node.t8LocalQwenStatusWidget, local);
-        node.t8UpdateApiKeyPlaceholder?.();
+        node.t8UpdateApiKeyPlaceholder?.(mode);
         resizeNode(node);
     };
     const originalCallback = modeWidget.callback;
@@ -390,14 +402,14 @@ function addApiKeyWidget(node, sourceWidget, apiModeWidget) {
 
     const input = document.createElement("input");
     input.type = "password";
-    const updatePlaceholder = () => {
+    const updatePlaceholder = (mode = apiModeWidget?.value) => {
         if (isApiKeyLinked(node)) {
             input.placeholder = "已连接外部 API Key STRING（连接值优先生效）";
-        } else if (apiModeWidget?.value === OPENAI_API_MODE) {
+        } else if (mode === OPENAI_API_MODE) {
             input.placeholder = "OpenAI兼容 API Key（输入后保存到工作流）";
-        } else if (apiModeWidget?.value === AI_WORKSHOP_API_MODE) {
+        } else if (mode === AI_WORKSHOP_API_MODE) {
             input.placeholder = "AI 工坊 API Key（输入后保存到工作流）";
-        } else if (isLocalApiMode(apiModeWidget?.value)) {
+        } else if (isLocalApiMode(mode)) {
             input.placeholder = "本地模式不需要 API Key";
         } else {
             input.placeholder = "贞贞 API Key（输入后保存到工作流）";
@@ -557,8 +569,8 @@ export function configureRelayWidgets(node) {
     const mode = node.widgets?.find((widget) => widget.name === "relay_mode");
     const controls = ["relay_event_count", "relay_duration_seconds", "relay_time_ranges"]
         .map((name) => node.widgets?.find((widget) => widget.name === name)).filter(Boolean);
-    node.t8UpdateRelayMode = () => {
-        const enabled = mode?.value === "Prompt Relay 编排";
+    node.t8UpdateRelayMode = (value = mode?.value) => {
+        const enabled = value === "Prompt Relay 编排";
         for (const widget of controls) setWidgetVisible(widget, enabled);
     };
     if (mode) {
@@ -566,15 +578,76 @@ export function configureRelayWidgets(node) {
         const callback = mode.callback;
         mode.callback = (...args) => {
             callback?.apply(mode, args);
-            node.t8UpdateRelayMode();
+            node.t8UpdateRelayMode(args[0]);
             resizeNode(node);
         };
     }
     node.t8UpdateRelayMode();
 }
 
+// Linked GGUF inputs can be absent from the saved array. Identify the
+// published layout by typed anchors, not length: 36 can mean a director
+// workflow or a current workflow missing both selectors.
+const VIDEO_NUMBERS = {
+    duration_seconds: 5, description_word_target: 0, seed: 0,
+    local_context_size: 32768, local_max_tokens: 16384, local_video_sample_fps: 2,
+    relay_event_count: 0, relay_duration_seconds: 0,
+};
+
+function fitsVideoField(name, value) {
+    // Native Vue writes null for a socket-only API key even when disconnected.
+    if (name === "api_key" && value === null) return true;
+    if (Object.hasOwn(VIDEO_NUMBERS, name)) return Number.isFinite(value);
+    if (name === "api_mode") return [SEEDANCE_API_MODE, AI_WORKSHOP_API_MODE, OPENAI_API_MODE,
+        LOCAL_QWEN_API_MODE, LEGACY_LOCAL_QWEN_API_MODE, "Strata 本地服务（桥接）"].includes(value);
+    if (name === "control_after_generate") return ["fixed", "randomize", "increment", "decrement"].includes(value);
+    if (name === "relay_mode") return ["普通增强 / Normal", "Prompt Relay 编排"].includes(value);
+    return typeof value === "string";
+}
+
+function linkedVideoValues(saved, literals) {
+    const raw = saved?.widgets_values;
+    if (!Array.isArray(raw) || !Array.isArray(saved.inputs)
+        || (raw.length === SERIALIZED_WIDGET_NAMES.length && !raw.includes(null))) return raw;
+    const pins = new Map();
+    for (const pin of saved.inputs) {
+        const name = pin?.widget?.name || pin?.name;
+        if (pin?.link != null && SERIALIZED_WIDGET_NAMES.includes(name)) pins.set(name, pin.link);
+    }
+    const typed = name => name.startsWith("local_") || Object.hasOwn(VIDEO_NUMBERS, name);
+    if (![...pins.keys()].some(typed)) return raw;
+    const text = ["prompt", "reference_context", "constraints", "api_key", "reference_template", "relay_time_ranges"];
+    const linked = new Set([...pins.keys()].filter(name => typed(name) || text.includes(name)));
+    for (const length of [38, 36, 35, 31]) {
+        const order = SERIALIZED_WIDGET_NAMES.slice(0, length);
+        const row = alignLinkedWidgets(order, raw, linked, fitsVideoField);
+        if (!row) continue;
+        const named = saved.widgets_values_named;
+        const aligned = named && row.every((v, i) => v === null || named[order[i]] === v);
+        return row.map((v, i) => {
+            const name = order[i];
+            // Keep external STRING values on their links. Never copy a
+            // primitive API key or other linked text into the saved fields.
+            if (v !== null || !typed(name)) return v;
+            const literal = literals?.get(pins.get(name));
+            if (fitsVideoField(name, literal)) return literal;
+            if (aligned && fitsVideoField(name, named[name])) return named[name];
+            if (name === "local_mmproj") return "AUTO（自动匹配）";
+            return VIDEO_NUMBERS[name] ?? LOCAL_WIDGET_DEFAULTS[name];
+        });
+    }
+    return raw;
+}
+
 app.registerExtension({
     name: "T8.MiniMaxH3PromptEnhancer",
+
+    beforeConfigureGraph(data) {
+        visitLinkedWidgets(data, NODE_ID, (saved, literals) => {
+            const values = linkedVideoValues(saved, literals);
+            if (values !== saved.widgets_values) saved.widgets_values = values;
+        });
+    },
 
     async beforeRegisterNodeDef(nodeType, nodeData) {
         if (nodeData.name !== NODE_ID) return;
@@ -745,12 +818,21 @@ app.registerExtension({
             );
             diagnosticsWidget.serializeValue = () => undefined;
 
-            addCompletionRecoveryButton(this, NODE_ID, {
+            const restoreButton = addCompletionRecoveryButton(this, NODE_ID, {
+                queuePrompt: () => queueH3TextPreview(app, this, globalThis.LiteGraph),
                 beforeQueue: () => {
                     this.t8CommitOpenAIProviderState?.();
                     this.t8CommitApiKey?.();
                 },
             });
+
+            const ensure = this.t8EnsureRecoverySlot;
+            if (ensure) this.t8EnsureRecoverySlot = () => {
+                ensure();
+                const root = app.rootGraph || app.graph;
+                ensureWorkflowOwner(this, root, OWNER_PROPERTY);
+                ensureAcrossGraphs(this, root);
+            };
 
             // The two internal recovery fields stay suppressed. They must not
             // be the sole reason for an empty Show advanced inputs footer.
@@ -765,21 +847,30 @@ app.registerExtension({
             }
 
             let queuing = false;
+            // Run and Restore share both a writer and a transient action widget.
+            // Lock before either asynchronous preflight, not just during POST.
+            const guarded = callback => async (...args) => {
+                if (queuing) return;
+                queuing = true;
+                try {
+                    await checkH3PreviewQueue(app, this, api);
+                    return await callback(...args);
+                } catch (error) {
+                    window.alert(error?.message || String(error));
+                } finally {
+                    queuing = false;
+                }
+            };
+            if (restoreButton?.callback) restoreButton.callback = guarded(restoreButton.callback);
             const runWidget = this.addWidget(
                 "button",
                 "▶ 运行提示词优化",
-                "提交当前工作流",
-                async () => {
-                    if (queuing) return;
-                    queuing = true;
-                    try {
-                        this.t8CommitOpenAIProviderState?.();
-                        this.t8CommitApiKey?.();
-                        await app.queuePrompt(0, 1, [String(this.id)]);
-                    } finally {
-                        queuing = false;
-                    }
-                },
+                "只提交 H3 文本预览；写词可能调用所选模型",
+                guarded(async () => {
+                    this.t8CommitOpenAIProviderState?.();
+                    this.t8CommitApiKey?.();
+                    if (await queueH3TextPreview(app, this, globalThis.LiteGraph) === false) throw Error("H3 提示词预览未入队。");
+                }),
                 { serialize: false },
             );
             runWidget.serializeValue = () => undefined;
@@ -840,12 +931,65 @@ app.registerExtension({
             this.t8UpdateApiMode?.();
             resizeNode(this);
         };
+        const originalOnAdded = nodeType.prototype.onAdded;
+        nodeType.prototype.onAdded = function () {
+            const result = originalOnAdded?.apply(this, arguments);
+            this.t8EnsureRecoverySlot?.();
+            return result;
+        };
         nodeType.prototype.onConfigure = function () {
             const args = [...arguments];
             const serialized = args[0];
             const openAIProviderState = serializedOpenAIProviderState(serialized);
             const hadLegacyUploadUrl = serialized?.inputs?.some((input) => input.name === "openai_upload_url");
-            if (Array.isArray(serialized?.widgets_values)
+            // Converted STRING widgets may be omitted rather than null. Never
+            // infer a gap from length alone: published layout sizes overlap.
+            let values = linkedVideoValues(serialized);
+            if (Array.isArray(values) && serialized.inputs?.length) {
+                const linked = name => serialized.inputs.some(input => input.link != null
+                    && (input.name === name || input.widget?.name === name));
+                const taskAt = i => typeof values[i] === "string" && Number.isInteger(values[i + 1]) && values[i + 1] > 0
+                    && (Object.hasOwn(TASK_TYPE_LABELS, values[i]) || Object.values(TASK_TYPE_LABELS).includes(values[i])
+                        || ["hybrid", "Hybrid — 关键帧+参考混合生成"].includes(values[i]));
+                if (linked("prompt") && taskAt(0)) values = [null, ...values];
+
+                const seedAt = i => Number.isInteger(values[i]) && values[i] >= 0
+                    && ["fixed", "randomize", "increment", "decrement"].includes(values[i + 1]);
+                if (taskAt(1) && [SEEDANCE_API_MODE, AI_WORKSHOP_API_MODE, OPENAI_API_MODE, LOCAL_QWEN_API_MODE,
+                    LEGACY_LOCAL_QWEN_API_MODE, "Strata 本地服务（桥接）"].includes(values[11])) {
+                    // Some hosts retain null for only a subset of connected
+                    // fields. Try at most 15 ways to restore the four slots;
+                    // never move text across the API key if alignment is ambiguous.
+                    const slots = [14, 15, 16, 17].filter(i => linked(SERIALIZED_WIDGET_NAMES[i]));
+                    if (slots.length && !seedAt(20)) {
+                        let aligned;
+                        for (let mask = 1; mask < (1 << slots.length); mask++) {
+                            const missing = slots.filter((_, i) => mask & (1 << i));
+                            if (!seedAt(20 - missing.length)) continue;
+                            const candidate = [...values];
+                            for (const i of missing) candidate.splice(i, 0, null);
+                            if (!slots.every(i => candidate[i] === null)) continue;
+                            if (aligned && candidate.some((v, i) => v !== aligned[i])) {
+                                aligned = null;
+                                break;
+                            }
+                            aligned = candidate;
+                        }
+                        if (aligned) values = aligned;
+                    }
+                    // 35 may be an intact Relay workflow or a 36-field file
+                    // with the director selection in the time ranges slot.
+                    const skill = values[34];
+                    if (linked("relay_time_ranges") && seedAt(20) && (values.length === 34 || values.length === 37
+                        || (values.length === 35 && typeof skill === "string" && skill.trim()
+                            && (directionalSkillId(skill) === "none" || isDirectionalSkillEnabled(skill))))) {
+                        values = [...values.slice(0, 34), null, ...values.slice(34)];
+                    }
+                }
+            }
+            if (values !== serialized?.widgets_values && [16, 17, 19, 21, 22, 31, 35, 36, SERIALIZED_WIDGET_NAMES.length].includes(values.length)) {
+                args[0] = { ...serialized, widgets_values: values };
+            } else if (Array.isArray(serialized?.widgets_values)
                 && [16, 17, 19, 21].includes(serialized.widgets_values.length)) {
                 args[0] = { ...serialized, widgets_values: [...serialized.widgets_values] };
             }
@@ -898,8 +1042,20 @@ app.registerExtension({
             };
             // Missing-model detection runs before the next animation frame.
             restoreSchemaValues();
+            // A restore is a one-shot queue action, never workflow state.
+            // Native positional loading can put a layout value here even
+            // though the 38 saved H3 fields do not include this control.
+            const action = this.widgets?.find(w => w.name === "recovery_action");
+            if (action) action.value = "normal";
+            // The template catalog resolves IDs to labels asynchronously. Do
+            // not leave the host's positional value in this field meanwhile.
+            const template = restoredValues && this.widgets?.find(w => w.name === "case_template");
+            if (template) template.value = restoredValues.get("case_template");
+            this.t8EnsureRecoverySlot?.();
             requestAnimationFrame(() => {
-                restoreSchemaValues();
+                // Restore once, above. Layout must not overwrite edits made
+                // after configure (e.g. a newly selected model or template).
+                if (template) this.t8PendingCaseTemplateValue = template.value;
                 this.t8RestoreCaseTemplate?.(this.t8PendingCaseTemplateValue);
                 if (this.t8RestoreCaseTemplate) this.t8PendingCaseTemplateValue = "";
                 this.t8NormalizePromptOptions?.();
@@ -914,7 +1070,13 @@ app.registerExtension({
         };
         nodeType.prototype.onSerialize = function (serialized) {
             originalOnSerialize?.apply(this, arguments);
+            this.t8EnsureRecoverySlot?.();
             serializeOpenAIProviderState(this, serialized);
+            // LiteGraph may already have copied properties before this hook.
+            if (this.properties?.[OWNER_PROPERTY]) {
+                serialized.properties[OWNER_PROPERTY] = this.properties[OWNER_PROPERTY];
+                serialized.properties[RECOVERY_SLOT_PROPERTY] = this.properties[RECOVERY_SLOT_PROPERTY];
+            }
             serialized.widgets_values = serializeNamedWidgetValues(
                 this,
                 SERIALIZED_WIDGET_NAMES,

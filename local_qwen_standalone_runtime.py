@@ -12,6 +12,7 @@ import shutil
 import socket
 import subprocess
 import tempfile
+import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -30,6 +31,9 @@ try:
         AUTO_MMPROJ,
         GGUFMetadataError,
         catalog_public_payload,
+        gguf_parts,
+        is_gguf_entrypoint,
+        known_asset_status,
         legacy_qwen_model_directory,
         llm_model_directory,
         model_info_for_path,
@@ -43,6 +47,9 @@ except ImportError:
         AUTO_MMPROJ,
         GGUFMetadataError,
         catalog_public_payload,
+        gguf_parts,
+        is_gguf_entrypoint,
+        known_asset_status,
         legacy_qwen_model_directory,
         llm_model_directory,
         model_info_for_path,
@@ -102,7 +109,7 @@ class LocalQwenRuntimeError(RuntimeError):
     pass
 
 
-_REASONING_SWITCH_CACHE: dict[tuple[str, int], bool] = {}
+_REASONING_SWITCH_CACHE: dict[tuple[Any, ...], bool] = {}
 
 
 def normalize_llama_seed(seed: int) -> int:
@@ -152,7 +159,7 @@ def _finalize_local_content(content: Any, *, think_mode: bool) -> str:
 def _supports_server_reasoning_switch(spec: "RuntimeSpec") -> bool:
     try:
         executable = spec.executable.resolve()
-        cache_key = (str(executable), executable.stat().st_mtime_ns)
+        cache_key = asset_identity(executable)
     except OSError:
         return False
     cached = _REASONING_SWITCH_CACHE.get(cache_key)
@@ -188,14 +195,21 @@ def qwen_model_directory() -> Path:
 
 def resolve_model_path(filename: str, *, label: str, required: bool = True) -> Path:
     raw = str(filename or "").strip()
+    path = None
     if raw and "/" not in raw and "\\" not in raw and Path(raw).suffix.casefold() == ".gguf":
         legacy_candidate = (qwen_model_directory() / raw).resolve()
-        if legacy_candidate.is_file():
-            return legacy_candidate
+        if is_gguf_entrypoint(legacy_candidate):
+            path = legacy_candidate
     try:
-        return resolve_gguf_path(filename, label=label, required=required)
+        if path is None:
+            path = resolve_gguf_path(filename, label=label, required=required)
     except GGUFMetadataError as error:
         raise LocalQwenRuntimeError(str(error)) from error
+    if required:
+        info = model_info_for_path(path)
+        if info is not None and info.is_projector:
+            raise LocalQwenRuntimeError(f"Selected main model is an mmproj, not a language GGUF: {filename}")
+    return path
 
 
 def resolve_mmproj_path(selection: str, *, model_filename: str) -> Path:
@@ -263,11 +277,12 @@ def load_runtime_spec() -> RuntimeSpec:
     if not isinstance(raw_dirs, list):
         raise LocalQwenRuntimeError("runtime library_dirs must be a list.")
     options = payload.get("runtime_options") or {}
+    gpu_layers = options.get("n_gpu_layers")
     return RuntimeSpec(
         executable=executable,
         library_dirs=tuple(_runtime_path(value, "runtime library directory") for value in raw_dirs),
         backend=str(payload.get("backend") or "unknown"),
-        n_gpu_layers=str(options.get("n_gpu_layers") or "auto"),
+        n_gpu_layers=str(gpu_layers if gpu_layers not in (None, "") else "auto"),
         fit=bool(options.get("fit", True)),
         fit_target_mib=max(256, int(options.get("fit_target_mib", 1536))),
         flash_attention=str(options.get("flash_attention") or "auto"),
@@ -339,33 +354,14 @@ def select_runtime_spec() -> RuntimeSpec | PythonRuntimeSpec:
 
 
 def runtime_status(*, refresh: bool = False) -> dict[str, Any]:
-    model_status = {}
-    for filename, (expected_size, _expected_sha256) in KNOWN_MODEL_FILES.items():
-        path = resolve_model_path(filename, label="local model", required=False)
-        model_status[filename] = bool(
-            path.is_file() and path.stat().st_size == expected_size
-        )
+    catalog = catalog_public_payload(refresh=refresh)
+    model_status, mmproj_installed = known_asset_status(
+        catalog, qwen_model_directory(), KNOWN_MODEL_FILES, DEFAULT_MMPROJ_FILENAME, DEFAULT_MMPROJ_SIZE
+    )
     model_installed = bool(model_status.get(DEFAULT_MODEL_FILENAME))
     uncensored_model_installed = bool(model_status.get(UNCENSORED_MODEL_FILENAME))
     heretic_9b_model_installed = bool(model_status.get(HERETIC_9B_MODEL_FILENAME))
     any_model_installed = any(model_status.values())
-    mmproj_path = resolve_model_path(
-        DEFAULT_MMPROJ_FILENAME, label="vision projector", required=False
-    )
-    mmproj_installed = (
-        mmproj_path.is_file() and mmproj_path.stat().st_size == DEFAULT_MMPROJ_SIZE
-    )
-    catalog = catalog_public_payload(refresh=refresh)
-    verified_names = {
-        filename for filename, installed in model_status.items() if installed
-    }
-    for item in catalog.get("models", []):
-        if item.get("filename") in verified_names:
-            item["verification_tier"] = "project_tested_pinned_size_match"
-        elif item.get("metadata_readable"):
-            item["verification_tier"] = "runtime_supported_unverified"
-        else:
-            item["verification_tier"] = "discovered_unverified"
     result: dict[str, Any] = {
         "runtime_installed": False,
         "model_installed": model_installed,
@@ -404,7 +400,7 @@ def runtime_status(*, refresh: bool = False) -> dict[str, Any]:
     result["vision_ready"] = bool(
         result["text_ready"]
         and (
-            mmproj_installed
+            (mmproj_installed and any_model_installed)
             or (
                 discovered_projectors
                 and any(item.get("vision_capable") for item in catalog.get("models", []))
@@ -425,26 +421,39 @@ def _runtime_environment(spec: RuntimeSpec) -> dict[str, str]:
 
 
 def _throw_if_interrupted() -> None:
-    try:
-        from comfy import model_management
-
-        model_management.throw_exception_if_processing_interrupted()
-    except ImportError:
-        return
+    # Importing Comfy's device manager itself initializes CUDA. Only consult
+    # an active host, never start one to poll for cancellation.
+    check = getattr(sys.modules.get("comfy.model_management"), "throw_exception_if_processing_interrupted", None)
+    if callable(check):
+        check()
 
 
 def _release_comfy_models_if_needed(policy: str) -> None:
     if policy != LOCAL_RELEASE_COMFY_AUTO:
         return
+    model_management = sys.modules.get("comfy.model_management")
+    if model_management is None:
+        return
     try:
-        from comfy import model_management
-
         free_memory = int(model_management.get_free_memory())
-        if free_memory < 22 * 1024**3:
+    except (ImportError, AttributeError, RuntimeError, TypeError, ValueError, MemoryError) as error:
+        # A device OOM is not an unsupported probe. Avoid importing torch
+        # here: the active host owns device initialization.
+        if isinstance(error, MemoryError) or type(error).__name__ == "OutOfMemoryError":
+            raise LocalQwenRuntimeError(
+                "ComfyUI ran out of memory before GGUF inference. Free memory before retrying."
+            ) from error
+        return
+    if free_memory < 22 * 1024**3:
+        try:
             model_management.unload_all_models()
             model_management.soft_empty_cache()
-    except (ImportError, AttributeError, RuntimeError, TypeError, ValueError):
-        return
+        except (AttributeError, RuntimeError, TypeError, ValueError) as error:
+            # Do not start a second large allocation after a known unload failure.
+            raise LocalQwenRuntimeError(
+                "ComfyUI could not release memory before GGUF inference. "
+                "Check the video workflow and free memory before retrying."
+            ) from error
 
 
 class LlamaServer:
@@ -564,7 +573,6 @@ class LlamaServer:
     def stop(self) -> None:
         with self._stop_lock:
             process = self.process
-            self.process = None
             try:
                 if process is not None and process.poll() is None:
                     process.terminate()
@@ -573,12 +581,17 @@ class LlamaServer:
                     except subprocess.TimeoutExpired:
                         process.kill()
                         process.wait(timeout=5)
-            except (OSError, ProcessLookupError, subprocess.SubprocessError):
-                # Another cancellation/exit path may win the process race.
-                pass
+            except (OSError, subprocess.SubprocessError) as error:
+                # A concurrent exit is harmless. A live process still owns
+                # its allocation: keep the handle for retry before reloading.
+                if process is not None and process.poll() is None:
+                    raise LocalQwenRuntimeError(
+                        "Previous llama-server is still running. Retry after it exits."
+                    ) from error
             finally:
                 if not self.log.closed:
                     self.log.close()
+            self.process = None
 
     def _chat_sync(self, payload: dict[str, Any]) -> dict[str, Any]:
         try:
@@ -825,15 +838,18 @@ class LlamaPythonRuntime:
             try:
                 if llm is not None:
                     llm.close()
-            except (AttributeError, RuntimeError, OSError):
+            except (AttributeError, RuntimeError, OSError, ValueError):
                 pass
-            try:
-                exit_stack = getattr(handler, "_exit_stack", None)
-                if exit_stack is not None:
-                    exit_stack.close()
-            except (AttributeError, RuntimeError, OSError):
-                pass
-            gc.collect()
+            finally:
+                # The vision stack may still own GPU buffers after a failed close.
+                try:
+                    exit_stack = getattr(handler, "_exit_stack", None)
+                    if exit_stack is not None:
+                        exit_stack.close()
+                except (AttributeError, RuntimeError, OSError, ValueError):
+                    pass
+                finally:
+                    gc.collect()
 
     def chat(
         self,
@@ -922,6 +938,8 @@ class LocalQwenManager:
         while not self._run_lock.acquire(timeout=0.25):
             _throw_if_interrupted()
         try:
+            # The uncontended path may already be cancelled before model load.
+            _throw_if_interrupted()
             return self.acquire(
                 model=model,
                 mmproj=mmproj,
@@ -930,7 +948,13 @@ class LocalQwenManager:
                 think_mode=think_mode,
             )
         except BaseException:
-            self._run_lock.release()
+            try:
+                # The one-shot idle callback may have lost the race for the
+                # run lock before discovery failed or cancellation arrived.
+                if self._idle_timer is not None:
+                    self.release()
+            finally:
+                self._run_lock.release()
             raise
 
     def end_run(self, unload_policy: str, *, force: bool = False) -> None:
@@ -958,6 +982,9 @@ class LocalQwenManager:
         comfy_memory_policy: str,
         think_mode: bool = False,
     ) -> LlamaServer | LlamaPythonRuntime:
+        # Paths were resolved before waiting for the run lock.
+        if not gguf_parts(model) or (mmproj is not None and not gguf_parts(mmproj)):
+            raise LocalQwenRuntimeError("GGUF split is incomplete. Restore all parts and select the first file.")
         specs, warnings = available_runtime_specs()
         if is_qwen4(model_info_for_path(model)):
             # The historical bundled server predates Qwen4. Prefer the native
@@ -969,7 +996,8 @@ class LocalQwenManager:
 
         def runtime_key(spec: RuntimeSpec | PythonRuntimeSpec) -> tuple[Any, ...]:
             if isinstance(spec, RuntimeSpec):
-                identity: tuple[Any, ...] = ("server", spec.executable.resolve(), spec.backend)
+                # Include launch settings such as GPU layers and fit budget.
+                identity: tuple[Any, ...] = ("server", asset_identity(spec.executable), spec)
             else:
                 identity = ("python", spec.version, spec.backend)
             return (
@@ -989,12 +1017,20 @@ class LocalQwenManager:
                     and self._server.is_running
                 ):
                     # Other workflows can load Comfy models while GGUF stays warm.
-                    _release_comfy_models_if_needed(comfy_memory_policy)
+                    try:
+                        _release_comfy_models_if_needed(comfy_memory_policy)
+                        _throw_if_interrupted()
+                    except BaseException:
+                        self.release()
+                        raise
                     return self._server
             self.release()
             _release_comfy_models_if_needed(comfy_memory_policy)
             failures: list[str] = []
             for spec in specs:
+                _throw_if_interrupted()
+                # An atomic model swap during startup must invalidate the next run.
+                key = runtime_key(spec)
                 server: LlamaServer | LlamaPythonRuntime | None = None
                 try:
                     if isinstance(spec, RuntimeSpec):
@@ -1013,19 +1049,20 @@ class LocalQwenManager:
                             spec=spec,
                             think_mode=think_mode,
                         )
+                    self._server = server
                     server.start()
+                    _throw_if_interrupted()
                 except (LocalQwenRuntimeError, OSError) as error:
-                    if server is not None:
-                        server.stop()
+                    self.release()
+                    if isinstance(error, InterruptedError):
+                        raise
                     message = " ".join(str(error).split())[:500]
                     failures.append(f"{spec.backend}: {type(error).__name__}: {message}")
                     continue
                 except BaseException:
-                    if server is not None:
-                        server.stop()
+                    self.release()
                     raise
-                self._server = server
-                self._key = runtime_key(spec)
+                self._key = key
                 return server
             details = " ".join([*warnings, *failures]).strip()
             raise LocalQwenRuntimeError(
@@ -1039,7 +1076,9 @@ class LocalQwenManager:
             _throw_if_interrupted()
             if server is not self._server or not server.is_running:
                 raise LocalQwenRuntimeError("Local GGUF runtime changed before the request could run.")
-            return server.chat(**kwargs)
+            result = server.chat(**kwargs)
+            _throw_if_interrupted()
+            return result
 
     def finish(self, unload_policy: str) -> None:
         if unload_policy == LOCAL_UNLOAD_AFTER_RUN:
@@ -1057,20 +1096,18 @@ class LocalQwenManager:
                         with self._lifecycle_lock:
                             if epoch != self._idle_epoch or self._idle_timer is not timer:
                                 return
-                            self._idle_timer = None
-                            self._idle_epoch += 1
-                            server = self._server
-                            self._server = None
-                            self._key = None
-                            if server is not None:
-                                server.stop()
+                            self.release()
                     finally:
                         self._run_lock.release()
 
                 timer = threading.Timer(LOCAL_IDLE_TTL_SECONDS, release_if_still_idle)
                 timer.daemon = True
                 self._idle_timer = timer
-                timer.start()
+                try:
+                    timer.start()
+                except (RuntimeError, OSError):
+                    # No timer thread means no later chance to unload.
+                    self.release()
             return
         if unload_policy != LOCAL_KEEP_WARM:
             raise LocalQwenRuntimeError(f"Unsupported local unload policy: {unload_policy}")
@@ -1078,11 +1115,10 @@ class LocalQwenManager:
     def release(self) -> None:
         with self._lifecycle_lock:
             self._cancel_timer()
-            server = self._server
-            self._server = None
             self._key = None
-            if server is not None:
-                server.stop()
+            if self._server is not None:
+                self._server.stop()
+                self._server = None
 
 
 LOCAL_QWEN_MANAGER = LocalQwenManager()

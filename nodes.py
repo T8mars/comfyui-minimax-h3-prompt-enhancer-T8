@@ -20,12 +20,14 @@ import numpy as np
 import requests
 try:
     from .h3_quality import (QUALITY_OFF, QUALITY_OPTIONS, CREATION_OFF, CREATION_OPTIONS,
-                             normalize_quality, normalize_creation, creation_instruction, repair_shot_timecodes)
+                             normalize_quality, normalize_creation, creation_instruction, repair_shot_timecodes, mask_literals)
     from .quality_pipeline import h3_quality_result, retained_draft_provider
+    from .h3_native_output import native_h3_response
 except ImportError:
     from h3_quality import (QUALITY_OFF, QUALITY_OPTIONS, CREATION_OFF, CREATION_OPTIONS,
-                            normalize_quality, normalize_creation, creation_instruction, repair_shot_timecodes)
+                            normalize_quality, normalize_creation, creation_instruction, repair_shot_timecodes, mask_literals)
     from quality_pipeline import h3_quality_result, retained_draft_provider
+    from h3_native_output import native_h3_response
 from PIL import Image
 
 try:
@@ -88,9 +90,9 @@ except ImportError:
         coordinated_performance_instruction, template_fact_lookup, director_metadata, preserve_director_on_repair)
 
 try:
-    from .h3_prompt_relay import NORMAL, RELAY, relay_instruction, compile_relay_response, relay_language_sections
+    from .h3_prompt_relay import NORMAL, RELAY, relay_instruction, compile_relay_response, relay_language_sections, unwrap_relay_response
 except ImportError:
-    from h3_prompt_relay import NORMAL, RELAY, relay_instruction, compile_relay_response, relay_language_sections
+    from h3_prompt_relay import NORMAL, RELAY, relay_instruction, compile_relay_response, relay_language_sections, unwrap_relay_response
 
 try:
     from .environment_defaults import optional_environment_value
@@ -112,6 +114,7 @@ try:
         mark_recovery_ambiguous,
         mark_recovery_failed,
         recover_outputs,
+        recovery_status,
     )
     from .execution_diagnostics import DiagnosticsRun
     from .provider_capabilities import apply_chat_request_options
@@ -149,6 +152,7 @@ except ImportError:
         mark_recovery_ambiguous,
         mark_recovery_failed,
         recover_outputs,
+        recovery_status,
     )
     from execution_diagnostics import DiagnosticsRun
     from provider_capabilities import apply_chat_request_options
@@ -592,6 +596,14 @@ class PromptEnhancerError(RuntimeError):
 def _canonical_task_type(task_type: str) -> str:
     value = str(task_type or "T2VA")
     return TASK_TYPE_ALIASES.get(value, value)
+
+
+def _integer_control(value: Any) -> int:
+    # ComfyUI can supply whole floats or integer strings from older workflows.
+    # Do not round a linked fractional value or treat a boolean as one event.
+    if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
+        raise ValueError("Expected an integer control.")
+    return int(value)
 
 
 def _normalize_shot_count(shot_count: Any) -> int:
@@ -1756,8 +1768,9 @@ def _request_completion(
 def _reorder_complete_fields(text: str, task_type: str) -> str:
     fields = REFERENCE_FIELDS if is_reference_task(task_type) else BASIC_FIELDS
     matches: dict[str, re.Match[str]] = {}
+    visible = mask_literals(text)
     for field in fields:
-        field_matches = list(re.finditer(rf"(?m)^{re.escape(field)}:\s*", text))
+        field_matches = list(re.finditer(rf"(?m)^{re.escape(field)}:", visible))
         if len(field_matches) != 1:
             return text
         matches[field] = field_matches[0]
@@ -1806,7 +1819,13 @@ _RELAY_LATIN_WORD = re.compile(r"[A-Za-z]+(?:['’-][A-Za-z]+)*")
 
 def _needs_h3_language_repair(text, language, relay_config):
     if not relay_config:
-        return needs_local_language_repair(text, language)
+        # Only descriptive prose votes. Do not exempt an entire response
+        # just because the provider wrapped its answer in quotation marks.
+        raw = str(text or "")
+        prose = mask_literals(raw)
+        if not prose.strip() and not raw.lstrip().lower().startswith("<d"):
+            prose = raw
+        return needs_local_language_repair(prose, language)
     try:
         sections = relay_language_sections(text)
     except ValueError:
@@ -1817,6 +1836,8 @@ def _needs_h3_language_repair(text, language, relay_config):
     chinese = normalized in {"中文", "chinese", "simplified chinese", "zh", "zh-cn"}
     english = normalized in {"english", "英文", "en"} or normalized.startswith("english（")
     for section in sections:
+        # Mask only the decoded value, never the quoted JSON envelope.
+        section = mask_literals(section)
         if needs_local_language_repair(section, language):
             return True
         cjk = len(_RELAY_CJK.findall(section))
@@ -1941,6 +1962,15 @@ def enhance_prompt(
     except ValueError as error:
         raise PromptEnhancerError(str(error)) from error
     task_type = _canonical_task_type(task_type)
+
+    def final_response(text):
+        if relay_config:
+            return unwrap_relay_response(text)
+        try:
+            return native_h3_response(text, task_type, duration_seconds)
+        except ValueError as error:
+            raise PromptEnhancerError(str(error)) from error
+
     shot_count = _normalize_shot_count(shot_count)
     try:
         director_skill, shot_count = prepare_director_skill(director_skill, shot_count)
@@ -1948,12 +1978,12 @@ def enhance_prompt(
         raise PromptEnhancerError(str(error)) from error
     directional = director_skill != DIRECTOR_OFF
     try:
-        duration_seconds = float(duration_seconds) if relay_config else int(duration_seconds)
-    except (TypeError, ValueError) as error:
+        duration_seconds = float(duration_seconds) if relay_config else _integer_control(duration_seconds)
+    except (TypeError, ValueError, OverflowError) as error:
         raise PromptEnhancerError("duration_seconds must be a positive integer.") from error
     try:
-        description_word_target = int(description_word_target or 0)
-    except (TypeError, ValueError) as error:
+        description_word_target = _integer_control(0 if description_word_target in (None, "") else description_word_target)
+    except (TypeError, ValueError, OverflowError) as error:
         raise PromptEnhancerError(
             "description_word_target must be 0 (auto) or an integer of at least 80."
         ) from error
@@ -2099,8 +2129,6 @@ def enhance_prompt(
                 settings,
                 max_visual_parts=visual_budget,
             )
-            if progress_callback:
-                progress_callback("media_prepared", asset_count=len(media_plan))
             messages = apply_local_language_lock(_build_messages(
                 prompt,
                 task_type,
@@ -2136,15 +2164,17 @@ def enhance_prompt(
                     "timestamped visual samples. State only changes supported by those samples; do not claim exhaustive "
                     "frame coverage, complete-video access, heard audio, speech transcription, or soundtrack analysis."
                 )
+            if progress_callback:
+                progress_callback("media_prepared", asset_count=len(media_plan))
             local_attempts = 1
             retained = {}
             with retained_draft_provider(LocalQwenProvider(settings, vision=bool(media_plan)), retained,
                                          enabled=quality_mode != QUALITY_OFF, progress=progress_callback) as provider:
-                response_text = provider.complete(
+                response_text = final_response(provider.complete(
                     messages,
                     temperature=MODE_TEMPERATURES[rewrite_mode],
                     seed=int(seed),
-                )
+                ))
                 if relay_config:
                     format_used = language_used = False
                     while True:
@@ -2161,14 +2191,14 @@ def enhance_prompt(
                         if correction is None:
                             break
                         kind, correction_messages = correction
-                        response_text = provider.complete(
+                        response_text = final_response(provider.complete(
                             correction_messages, temperature=0.1, seed=int(seed),
-                        )
+                        ))
                         local_attempts += 1
                         format_used = format_used or kind == "format"
                         language_used = language_used or kind == "language"
-                elif quality_mode == QUALITY_OFF and (needs_speech_language_repair(response_text, effective_local_language) if speech_reference is not None else needs_local_language_repair(response_text, effective_local_language)):
-                    response_text = provider.complete(
+                elif quality_mode == QUALITY_OFF and (needs_speech_language_repair(response_text, effective_local_language) if speech_reference is not None else _needs_h3_language_repair(response_text, effective_local_language, None)):
+                    response_text = final_response(provider.complete(
                         _h3_language_repair_messages(response_text, effective_local_language, relay_config, messages, director_skill, combat_camera_config=combat_camera_config,
                                                     performance_director_config=performance_director_config,
                                                     storyboard_director_config=storyboard_director_config,
@@ -2176,11 +2206,11 @@ def enhance_prompt(
                                             color_style_config=color_style_config, creator_style_config=creator_style_config),
                         temperature=0.1,
                         seed=int(seed),
-                    )
+                    ))
                     local_attempts += 1
                 response_text, quality_metrics = h3_quality_result(
                     response_text, mode=quality_mode, messages=messages,
-                    complete=lambda correction: provider.complete(correction, temperature=0.1, seed=int(seed)),
+                    complete=lambda correction: final_response(provider.complete(correction, temperature=0.1, seed=int(seed))),
                     task_type=task_type, duration=duration_seconds, shot_count=shot_count,
                     language=effective_local_language, source=speech_quality_source("\n".join((str(prompt), reference_context, constraints)), speech_reference),
                     media_labels=[asset["label"] for asset in media_plan], relay_config=relay_config, progress=progress_callback,
@@ -2193,7 +2223,7 @@ def enhance_prompt(
                     speech_calls = []
                     def complete_speech(correction):
                         speech_calls.append(1)
-                        return provider.complete(correction, temperature=0.1, seed=int(seed))
+                        return final_response(provider.complete(correction, temperature=0.1, seed=int(seed)))
                     response_text = finish_speech_output(
                         response_text, speech_reference, target="h3", language=effective_local_language,
                         original_prompt="\n".join((str(prompt), reference_context, constraints)), messages=messages,
@@ -2238,8 +2268,6 @@ def enhance_prompt(
             )
         else:
             media_parts = _upload_media_plan(session, api_key, media_plan, upload_url, provider_name)
-        if progress_callback:
-            progress_callback("media_prepared", asset_count=len(media_plan))
         effective_cloud_language = _effective_output_language(
             output_language, official_skill_profile
         )
@@ -2272,8 +2300,10 @@ def enhance_prompt(
             **({"visual_marker_config": marker_evidence} if marker_evidence is not None else {}),
             **visual_styles.active_config_kwargs(color_style_config, creator_style_config),
         ), effective_cloud_language)
+        if progress_callback:
+            progress_callback("media_prepared", asset_count=len(media_plan))
         cloud_attempts: list[int] = []
-        response_text = _request_completion(
+        response_text = final_response(_request_completion(
             session,
             api_key,
             messages,
@@ -2285,7 +2315,7 @@ def enhance_prompt(
             provider_request_options=provider_request_options,
             recovery_component=recovery_component,
             recovery_slot=recovery_slot,
-        )
+        ))
         if relay_config:
             format_used = language_used = False
             while True:
@@ -2302,17 +2332,17 @@ def enhance_prompt(
                 if correction is None:
                     break
                 kind, correction_messages = correction
-                response_text = _request_completion(
+                response_text = final_response(_request_completion(
                     session, api_key, correction_messages, rewrite_mode, chat_url, provider_name, model_id,
                     attempts_callback=cloud_attempts.append,
                     provider_request_options=provider_request_options,
                     recovery_component=recovery_component, recovery_slot=recovery_slot,
                     temperature_override=0.1,
-                )
+                ))
                 format_used = format_used or kind == "format"
                 language_used = language_used or kind == "language"
-        elif quality_mode == QUALITY_OFF and (needs_speech_language_repair(response_text, effective_cloud_language) if speech_reference is not None else needs_local_language_repair(response_text, effective_cloud_language)):
-            response_text = _request_completion(
+        elif quality_mode == QUALITY_OFF and (needs_speech_language_repair(response_text, effective_cloud_language) if speech_reference is not None else _needs_h3_language_repair(response_text, effective_cloud_language, None)):
+            response_text = final_response(_request_completion(
                 session,
                 api_key,
                 _h3_language_repair_messages(response_text, effective_cloud_language, relay_config, messages, director_skill, combat_camera_config=combat_camera_config,
@@ -2329,13 +2359,13 @@ def enhance_prompt(
                 recovery_component=recovery_component,
                 recovery_slot=recovery_slot,
                 temperature_override=0.1,
-            )
+            ))
         response_text, _quality_metrics = h3_quality_result(
             response_text, mode=quality_mode, messages=messages,
-            complete=lambda correction: _request_completion(
+            complete=lambda correction: final_response(_request_completion(
                 session, api_key, correction, rewrite_mode, chat_url, provider_name, model_id,
                 attempts_callback=cloud_attempts.append, provider_request_options=provider_request_options,
-                recovery_component=recovery_component, recovery_slot=recovery_slot, temperature_override=0.1),
+                recovery_component=recovery_component, recovery_slot=recovery_slot, temperature_override=0.1)),
             task_type=task_type, duration=duration_seconds, shot_count=shot_count,
             language=effective_cloud_language, source=speech_quality_source("\n".join((str(prompt), reference_context, constraints)), speech_reference),
             media_labels=[asset["label"] for asset in media_plan], relay_config=relay_config, progress=progress_callback,
@@ -2347,10 +2377,10 @@ def enhance_prompt(
             response_text = finish_speech_output(
                 response_text, speech_reference, target="h3", language=effective_cloud_language,
                 original_prompt="\n".join((str(prompt), reference_context, constraints)), messages=messages,
-                complete=lambda correction: _request_completion(
+                complete=lambda correction: final_response(_request_completion(
                     session, api_key, correction, rewrite_mode, chat_url, provider_name, model_id,
                     attempts_callback=cloud_attempts.append, provider_request_options=provider_request_options,
-                    recovery_component=recovery_component, recovery_slot=recovery_slot, temperature_override=0.1),
+                    recovery_component=recovery_component, recovery_slot=recovery_slot, temperature_override=0.1)),
                 progress=progress_callback, relay_config=relay_config, task_type=task_type,
                 duration=duration_seconds, shot_count=shot_count,
                 **({"extra_contract": marker_contract} if marker_contract is not None else {}))
@@ -2801,7 +2831,10 @@ class MiniMaxH3PromptEnhancer(io.ComfyNode):
         if relay_mode not in (NORMAL, RELAY):
             raise PromptEnhancerError("Unsupported Relay output mode.")
         relay_enabled = relay_mode == RELAY
-        if str(recovery_action or RECOVERY_ACTION_NORMAL) == RECOVERY_ACTION_RESTORE:
+        # A stale or misspelled restore action must never start a new paid job.
+        if recovery_action not in (None, "", RECOVERY_ACTION_NORMAL, RECOVERY_ACTION_RESTORE):
+            raise PromptEnhancerError("Unknown H3 recovery action. No new request was sent.")
+        if recovery_action == RECOVERY_ACTION_RESTORE:
             try:
                 cached = recover_outputs("MiniMaxH3PromptEnhancerT8", recovery_slot, 6 if relay_enabled else 1)
                 return io.NodeOutput(*( (*cached[:4], int(cached[4]), cached[5]) if relay_enabled else (cached[0], "", "", "", 0, "") ))
@@ -2809,8 +2842,20 @@ class MiniMaxH3PromptEnhancer(io.ComfyNode):
                 raise PromptEnhancerError(str(error)) from error
         relay_config = None
         if relay_enabled:
-            duration_seconds = float(relay_duration_seconds or duration_seconds)
-            relay_config = {"event_count": int(relay_event_count), "time_ranges": str(relay_time_ranges or "")}
+            try:
+                if isinstance(relay_duration_seconds, bool):
+                    raise ValueError
+                override = float(relay_duration_seconds or 0)
+                if not override and isinstance(duration_seconds, bool):
+                    raise ValueError
+                duration_seconds = override or float(duration_seconds)
+            except (ValueError, TypeError, OverflowError) as error:
+                raise PromptEnhancerError("Relay duration must be a positive number or 0 to use the target duration.") from error
+            try:
+                count = _integer_control(relay_event_count)
+            except (ValueError, TypeError, OverflowError) as error:
+                raise PromptEnhancerError("Relay event_count must be an integer from 0 (automatic) to 32.") from error
+            relay_config = {"event_count": count, "time_ranges": str(relay_time_ranges or "")}
             # Validate the timeline before uploads or paid requests.
             try:
                 relay_instruction(duration_seconds, relay_config["event_count"], relay_config["time_ranges"], _canonical_task_type(task_type))
@@ -2905,8 +2950,24 @@ class MiniMaxH3PromptEnhancer(io.ComfyNode):
                 metadata.update(visual_marker_metadata(marker_evidence))
             except ValueError as error:
                 raise PromptEnhancerError(str(error)) from error
-        begin_recovery_record("MiniMaxH3PromptEnhancerT8", recovery_slot, api_mode, **({"metadata": metadata} if metadata else {}))
-        diagnostic = DiagnosticsRun("MiniMaxH3PromptEnhancerT8", api_mode, 4)
+        component = "MiniMaxH3PromptEnhancerT8"
+        if recovery_slot:
+            recovery_status(component, recovery_slot)  # Validate the slot before any upload.
+        diagnostic = DiagnosticsRun(component, api_mode, 4)
+        recovery_started = False
+
+        def start_recovery():
+            nonlocal recovery_started
+            if recovery_slot and not recovery_started:
+                recovery_started = begin_recovery_record(component, recovery_slot, api_mode, metadata=metadata)
+
+        def advance(stage, **metrics):
+            # Both cloud and local signal this after preparing the request.
+            # Invalid inputs must not replace a previously paid result.
+            if stage == "media_prepared":
+                start_recovery()
+            diagnostic.advance(stage, **metrics)
+
         try:
             result = enhance_prompt(
                 prompt=prompt,
@@ -2946,7 +3007,7 @@ class MiniMaxH3PromptEnhancer(io.ComfyNode):
                 character_performance_bible=character_performance_bible,
                 performance_director_config=performance_director_config,
                 provider_request_options=provider_request_options,
-                progress_callback=diagnostic.advance,
+                progress_callback=advance if recovery_slot else diagnostic.advance,
                 recovery_component="MiniMaxH3PromptEnhancerT8",
                 recovery_slot=recovery_slot,
                 **({"relay_config": relay_config} if relay_enabled else {}),
@@ -2965,10 +3026,12 @@ class MiniMaxH3PromptEnhancer(io.ComfyNode):
             else:
                 outputs = (result, "", "", "", 0, "")
         except Exception as error:
-            mark_recovery_failed("MiniMaxH3PromptEnhancerT8", recovery_slot, error)
+            if recovery_started:
+                mark_recovery_failed(component, recovery_slot, error)
             diagnostic.complete("failed", error)
             raise
-        complete_recovery_record("MiniMaxH3PromptEnhancerT8", recovery_slot, outputs if relay_enabled else (result,))
+        start_recovery()  # A completed provider adapter may omit progress events.
+        complete_recovery_record(component, recovery_slot, outputs if relay_enabled else (result,))
         diagnostic.complete("success")
         if quality_mode != QUALITY_OFF or speech_reference is not None:
             summary = diagnostic.quality_summary()

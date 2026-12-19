@@ -1,8 +1,10 @@
 import { app } from "../../scripts/app.js";
 import { addCompletionRecoveryButton } from "./completion_recovery_ui.mjs";
+import { api } from "../../scripts/api.js";
+import { checkH3PreviewQueue, queueH3TextPreview } from "./h3_text_preview.mjs";
 import { showLocalQwenStatus } from "./local_qwen_status.js";
 import { bindOpenAIProviderPersistence } from "./widget_state.mjs";
-import { ID, NAMES, configure, serialize, linkedProvider, providerLabel, refresh, drawLinked, ensureAcrossGraphs, ensureWorkflowOwner } from "./h3_image_ui.mjs";
+import { ID, NAMES, restoreImageLinks, configure, serialize, linkedProvider, providerLabel, refresh, drawLinked, ensureAcrossGraphs, ensureWorkflowOwner } from "./h3_image_ui.mjs";
 
 const HELP = `MiniMax H3 Image 提示词扩写
 1. 文生图：写需求，不连接参考图。图像编辑：每槽接一张图，最多16张；槽位顺序对应 <Picture 1>…，批次请先拆开。
@@ -52,7 +54,10 @@ function install(node) {
     };
     action("⚙ 高级设置 / Advanced", () => { node.t8H3ImageAdvanced = !node.t8H3ImageAdvanced; refresh(node); });
     node.t8H3ImageProvider = action("实际渠道 / Effective provider", () => window.alert(providerLabel(node)));
-    const recovery = addCompletionRecoveryButton(node, ID);
+    const recovery = addCompletionRecoveryButton(node, ID, {
+        beforeQueue: () => checkH3PreviewQueue(app, node, api, ID),
+        queuePrompt: () => queueH3TextPreview(app, node, globalThis.LiteGraph),
+    });
     if (recovery) { recovery.label = recovery.name = "🔄 恢复上次成功结果 / Restore"; recovery.serialize = false; recovery.options.serialize = false; }
     const ensure = node.t8EnsureRecoverySlot;
     node.t8EnsureRecoverySlot = () => {
@@ -81,6 +86,7 @@ function install(node) {
 
 app.registerExtension({
     name: "T8.H3ImagePromptEnhancer",
+    beforeConfigureGraph(data) { restoreImageLinks(data); },
     async beforeRegisterNodeDef(Type, data) {
         if (data.name !== ID) return;
         const created = Type.prototype.onNodeCreated, configured = Type.prototype.onConfigure,

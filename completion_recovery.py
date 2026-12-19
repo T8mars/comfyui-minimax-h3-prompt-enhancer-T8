@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from contextvars import ContextVar
+from copy import deepcopy
 import re
 import threading
 import time
@@ -22,6 +24,7 @@ MAX_RECOVERY_RECORDS = 50
 MAX_RECOVERY_TEXT_CHARS = 250_000
 _SLOT_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{8,160}$")
 _LOCK = threading.RLock()
+_H3_OWNER = ContextVar("h3_recovery_owner", default=None)
 
 
 class CompletionRecoveryError(RuntimeError):
@@ -41,6 +44,7 @@ class RecoveryRecord:
     response_id: str = ""
     error_type: str = ""
     metadata: dict[str, Any] = field(default_factory=dict)
+    owner: object | None = field(default=None, repr=False, compare=False)
 
 
 _RECORDS: OrderedDict[tuple[str, str], RecoveryRecord] = OrderedDict()
@@ -189,17 +193,36 @@ def safe_quality_metadata(values: Any) -> dict[str, Any]:
     return result if "result" in result or "quality_mode" in result else {}
 
 
+def _superseded(component, slot, record):
+    # The H3 writer is synchronous per execution context. Keep only its
+    # opaque token, never a reference to the text after cache eviction.
+    active = _H3_OWNER.get()
+    return (active is not None and active[:2] == (component, slot)
+            and (record is None or record.owner is not active[2]))
+
+
 def begin_recovery_record(component: Any, slot: Any, provider: Any, *, metadata: Any = None) -> bool:
     component_name = _safe_component(component)
     slot_name = _safe_slot(slot)
     if not slot_name:
         return False
     run = current_strata_run()
+    owner = None
+    if component_name == "MiniMaxH3PromptEnhancerT8":
+        # Strata may commit the deferred begin on its HTTP thread. Pass
+        # the same token in a private copy, outside persisted metadata.
+        owner = metadata.get(_H3_OWNER) if isinstance(metadata, dict) else None
+        if owner is None:
+            owner = object()
+        _H3_OWNER.set((component_name, slot_name, owner))
+        if run is not None and not run.committing_recovery:
+            metadata = dict(metadata) if isinstance(metadata, dict) else {}
+            metadata[_H3_OWNER] = owner
     if run is not None and not run.committing_recovery:
         run.defer_recovery(component_name, slot_name, provider, metadata)
         return True
     record = RecoveryRecord(component=component_name, slot=slot_name, provider=_safe_provider(provider),
-                            metadata=safe_director_metadata(metadata))
+                            metadata=safe_director_metadata(metadata), owner=owner)
     with _LOCK:
         _prune_locked()
         key = (component_name, slot_name)
@@ -226,7 +249,7 @@ def checkpoint_recovery_text(
         value = value[-MAX_RECOVERY_TEXT_CHARS:]
     with _LOCK:
         record = _RECORDS.get((component_name, slot_name))
-        if record is None:
+        if record is None or _superseded(component_name, slot_name, record):
             return
         record.partial_text = value
         record.response_id = str(response_id or "")[:160]
@@ -247,6 +270,8 @@ def complete_recovery_record(component: Any, slot: Any, outputs: Any) -> bool:
         run.commit_recovery()
     with _LOCK:
         record = _RECORDS.get((component_name, slot_name))
+        if _superseded(component_name, slot_name, record):
+            return False
         if record is None:
             record = RecoveryRecord(component=component_name, slot=slot_name, provider="unknown")
             _RECORDS[(component_name, slot_name)] = record
@@ -279,7 +304,7 @@ def mark_recovery_ambiguous(component: Any, slot: Any, error: BaseException) -> 
         return
     with _LOCK:
         record = _RECORDS.get((component_name, slot_name))
-        if record is None:
+        if record is None or _superseded(component_name, slot_name, record):
             return
         record.state = "ambiguous_partial" if record.partial_text else "ambiguous_no_checkpoint"
         record.error_type = type(error).__name__[:80]
@@ -296,11 +321,19 @@ def mark_recovery_failed(component: Any, slot: Any, error: BaseException) -> Non
         return
     with _LOCK:
         record = _RECORDS.get((component_name, slot_name))
-        if record is None or record.state.startswith("ambiguous"):
+        if record is None or record.state.startswith("ambiguous") or _superseded(component_name, slot_name, record):
             return
         record.state = "failed"
         record.error_type = type(error).__name__[:80]
         record.updated_at = time.time()
+
+
+def _h3_output_mode(record: RecoveryRecord) -> str | None:
+    # Normal stores just the prompt. Relay stores six values including the
+    # frame count. Director metadata is optional and cannot identify the shape.
+    if record.component == "MiniMaxH3PromptEnhancerT8" and record.state == "completed":
+        return {1: "normal", 6: "relay"}.get(len(record.outputs))
+    return None
 
 
 def recover_outputs(component: Any, slot: Any, expected_count: int) -> tuple[str, ...]:
@@ -314,6 +347,12 @@ def recover_outputs(component: Any, slot: Any, expected_count: int) -> tuple[str
         if record is None:
             raise CompletionRecoveryError("No in-memory result exists for this node. Run it once before using recovery.")
         if record.state != "completed" or len(record.outputs) != int(expected_count):
+            mode = _h3_output_mode(record)
+            if mode and expected_count in (1, 6):
+                label = "Prompt Relay 编排" if mode == "relay" else "普通增强 / Normal"
+                raise CompletionRecoveryError(
+                    f"上次结果仍在，请将输出模式切回「{label}」再恢复。 / Switch output mode to {label} to restore the saved result."
+                )
             if record.state == "ambiguous_partial":
                 raise CompletionRecoveryError(
                     "Only an incomplete stream checkpoint is available. It was not returned as a final result to avoid silently using truncated output."
@@ -336,21 +375,24 @@ def recovery_status(component: Any, slot: Any) -> dict[str, Any]:
         record = _RECORDS.get((component_name, slot_name))
         if record is None:
             return {"state": "missing", "recoverable": False, "partial_chars": 0}
+        mode = _h3_output_mode(record)
         return {
             "state": record.state,
+            **({"h3_output_mode": mode} if mode else {}),
             "recoverable": record.state == "completed" and bool(record.outputs),
             "partial_chars": len(record.partial_text),
             "response_id_present": bool(record.response_id),
             "age_seconds": max(0, round(time.time() - record.updated_at)),
             "memory_only": True,
             "error_type": record.error_type,
-            **({"creation_metadata": dict(record.metadata)} if record.metadata else {}),
+            **({"creation_metadata": deepcopy(record.metadata)} if record.metadata else {}),
         }
 
 
 def clear_recovery_records() -> None:
     with _LOCK:
         _RECORDS.clear()
+        _H3_OWNER.set(None)
 
 
 __all__ = [
