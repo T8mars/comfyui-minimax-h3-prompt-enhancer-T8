@@ -54,6 +54,8 @@ class GGUFModelInfo:
     projection_dim: int = 0
     split_count: int = 0
     split_no: int = -1
+    block_count: int = 0
+    kv_bytes_per_token: int = 0
 
     @property
     def is_projector(self) -> bool:
@@ -74,6 +76,8 @@ class GGUFModelInfo:
         payload.pop("path", None)
         payload.pop("split_count", None)
         payload.pop("split_no", None)
+        payload.pop("block_count", None)
+        payload.pop("kv_bytes_per_token", None)
         payload.update(
             is_projector=self.is_projector,
             text_capable=self.is_model,
@@ -294,6 +298,11 @@ def _metadata_values(path: Path) -> dict[str, Any]:
             key = _read_string(handle, keep=True)
             value_type = int(_unpack(handle, "<I"))
             keep = key in wanted or key.endswith((".context_length", ".embedding_length"))
+            if value_type in (0, 1, 2, 3, 4, 5, 10, 11) and key.endswith((
+                ".block_count", ".full_attention_interval", ".attention.head_count_kv",
+                ".attention.key_length", ".attention.value_length",
+            )):
+                keep = True
             value = _read_value(handle, value_type, keep=keep)
             if keep:
                 values[key] = value
@@ -393,9 +402,22 @@ def _cached_model_info(path_value: str, identifier: str, size: int, mtime_ns: in
         context_length = int(values.get(f"{architecture}.context_length") or 0)
         if not context_length and context_keys:
             context_length = int(values.get(context_keys[0]) or 0)
+        blocks = values.get(f"{architecture}.block_count", 0)
+        if not 1 <= blocks <= 1024:
+            blocks = 0
+        interval = max(1, values.get(f"{architecture}.full_attention_interval", 1))
+        heads = values.get(f"{architecture}.attention.head_count_kv", 0)
+        key_width = values.get(f"{architecture}.attention.key_length", 0)
+        value_width = values.get(f"{architecture}.attention.value_length", key_width)
+        # Two bytes per K or V element. Hybrid models only cache full attention
+        # on every Nth layer. Round up to allow for tails and auxiliary blocks.
+        attention_layers = (blocks + interval - 1) // interval
+        kv_bytes = 2 * heads * (key_width + value_width) * attention_layers
         return GGUFModelInfo(
             identifier=identifier,
             path=str(path),
+            block_count=blocks,
+            kv_bytes_per_token=kv_bytes if kv_bytes > 0 else 65536,
             # Keep the lexical models/LLM name.  The resolved target can be an
             # opaque UUID in a deduplicated store, while the symlink name can
             # still carry useful model/mmproj hints.

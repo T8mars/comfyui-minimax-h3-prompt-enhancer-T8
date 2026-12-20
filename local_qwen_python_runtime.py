@@ -12,8 +12,10 @@ from pathlib import Path
 from typing import Any
 
 try:
+    from .local_gguf_memory import placement_options
     from .provider_transport import strip_inline_reasoning
 except ImportError:
+    from local_gguf_memory import placement_options
     from provider_transport import strip_inline_reasoning
 
 try:
@@ -373,6 +375,13 @@ class LlamaPythonRuntime:
                 validate_python_runtime(Llama, __version__, model_info)
             except (TypeError, ValueError) as error:
                 raise LocalQwenRuntimeError(str(error)) from error
+        try:
+            llama_parameters = inspect.signature(Llama).parameters
+        except (TypeError, ValueError):
+            llama_parameters = {}
+        placement = placement_options(
+            self.model, model_info, self.mmproj, self.context_size, llama_parameters,
+        )
         handler = None
         if self.mmproj is not None and not self._qwen4:
             architecture = model_info.architecture if model_info else ""
@@ -381,7 +390,7 @@ class LlamaPythonRuntime:
                 handler = handler_class(
                     clip_model_path=str(self.mmproj),
                     verbose=False,
-                    use_gpu=True,
+                    use_gpu=placement.get("n_gpu_layers") != 0,
                     image_min_tokens=1024,
                     image_max_tokens=1024,
                     **handler_options,
@@ -400,21 +409,19 @@ class LlamaPythonRuntime:
                 "n_ctx": self.context_size,
                 "verbose": False,
             }
-            try:
-                llama_parameters = inspect.signature(Llama).parameters
-            except (TypeError, ValueError):
-                llama_parameters = {}
+            llama_options.update(placement)
             if "chat_template_kwargs" in llama_parameters:
                 llama_options["chat_template_kwargs"] = {
                     "enable_thinking": self.think_mode,
                     "preserve_thinking": False,
                 }
             if self._qwen4:
-                llama_options["use_mmap"] = True
+                if "load_mode" not in placement:
+                    llama_options["use_mmap"] = True
                 if self.mmproj is not None:
                     llama_options["mmproj_path"] = str(self.mmproj)
                     llama_options["chat_handler_kwargs"] = {
-                        "verbose": False, "use_gpu": True,
+                        "verbose": False, "use_gpu": placement.get("n_gpu_layers") != 0,
                         "image_min_tokens": 1024, "image_max_tokens": 1024,
                     }
             self.llm = Llama(**llama_options)

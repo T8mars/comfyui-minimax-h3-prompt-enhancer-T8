@@ -5,6 +5,11 @@ Semantic Versioning and match the versions published to the Comfy Registry.
 
 ## [Unreleased]
 
+## [1.47.5] - 2026-12-20
+
+- Fix excessive GPU memory pressure during local Qwen3.8 27B and Qwen4 GGUF loading in the in-process Python backends. Estimate the layer budget using available CUDA memory, model shards, projector size and the requested context. On supported Qwen4 builds, keep routed experts on the CPU when appropriate.
+- Preserve the original Qwen3.5/3.8 9B loading path, context and output settings. Add placement diagnostics, regression tests and Chinese/English setup notes. No workflow, port or standalone llama-server changes.
+
 ## [1.47.4] - 2026-12-19
 
 - Fix H3 video, H3 Image and shared provider workflow reloads when widgets are linked. Preserve local GGUF selections, Relay settings and token values across legacy and current layouts, without changing node IDs or socket order.
