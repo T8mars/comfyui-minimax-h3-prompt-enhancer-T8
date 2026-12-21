@@ -23,10 +23,38 @@ class H3Preflight(unittest.TestCase):
             self.assertEqual(tuple(restored.result), original)
             request.assert_not_called()
 
-    def test_unknown_recovery_action_never_falls_through_to_generation(self):
-        for invalid in ("restore", "restore_last ", "retry", True):
-            with self.subTest(invalid=invalid):
-                self.reject(recovery_action=invalid)
+    def test_legacy_hidden_action_defaults_to_normal_generation(self):
+        node = nodes.MiniMaxH3PromptEnhancer
+        for action in (0, "0", 0.0, False, True, None, "", "normal", "retry", "old-widget", [], {}):
+            with self.subTest(action=action), patch.object(nodes, "enhance_prompt", return_value="fresh") as send:
+                result = node.execute(**self.args, recovery_action=action)
+                self.assertEqual(tuple(result.result), ("fresh", "", "", "", 0, ""))
+                send.assert_called_once()
+                self.assertEqual(node.check_lazy_status(speech_reference=None, recovery_action=action),
+                                 ["speech_reference"])
+
+    def test_restore_variants_use_cache_only_and_do_not_charge_again(self):
+        node = nodes.MiniMaxH3PromptEnhancer
+        with patch.object(nodes, "enhance_prompt", return_value="cached") as send:
+            original = node.execute(**self.args, recovery_action=0)
+            for action in ("restore_last", "restore", "restore_last ", " RESTORE_LAST "):
+                with self.subTest(action=action):
+                    self.assertEqual(node.check_lazy_status(speech_reference=None, recovery_action=action), [])
+                    self.assertIs(node.fingerprint_inputs(color_style_config=None, recovery_action=action), False)
+                    restored = node.execute(**self.args, recovery_action=action)
+                    self.assertEqual(tuple(restored.result), tuple(original.result))
+                    with self.assertRaises(nodes.PromptEnhancerError):
+                        node.execute(**{**self.args, "recovery_slot": ""}, recovery_action=action)
+            send.assert_called_once()
+
+    def test_zero_action_works_for_relay_and_restores_all_outputs(self):
+        execute = nodes.MiniMaxH3PromptEnhancer.execute
+        with patch.object(nodes, "enhance_prompt", return_value=self.fixture.draft()) as send:
+            result = execute(**self.args, relay_mode=nodes.RELAY, recovery_action="0")
+            restored = execute(**self.args, relay_mode=nodes.RELAY, recovery_action="restore_last")
+            self.assertEqual(tuple(restored.result), tuple(result.result))
+            self.assertTrue(result[2])
+            send.assert_called_once()
 
     def test_fractional_or_boolean_event_count_does_not_change_the_requested_timeline(self):
         for invalid in (2.7, -0.5, True):

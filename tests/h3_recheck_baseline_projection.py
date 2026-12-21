@@ -6,7 +6,7 @@ AST comparisons as before. No extra Git ref, checkout or runtime dependency.
 from hashlib import sha256
 
 
-_REVIEWED = "a686b44b2a3e7683ae92199fe089d061f38a3027c42e50598f1b5aa12eac1cfd"
+_REVIEWED = "d5d2c97736a42631a3069ade44af1fb51cc03d74bc047e45f23285df02f11b8e"
 _PREVIOUS = "7999ea78c52390018f7aed51dd17c54412f31f610740e573a39835b868c6e4c2"
 
 # (first reviewed line, number of reviewed lines, exact original text).
@@ -68,18 +68,21 @@ _REVERSE_HUNKS = (
     (2368, 1, '                recovery_component=recovery_component, recovery_slot=recovery_slot, temperature_override=0.1),\n'),
     (2380, 1, '                complete=lambda correction: _request_completion(\n'),
     (2383, 1, '                    recovery_component=recovery_component, recovery_slot=recovery_slot, temperature_override=0.1),\n'),
-    (2834, 4, '        if str(recovery_action or RECOVERY_ACTION_NORMAL) == RECOVERY_ACTION_RESTORE:\n'),
-    (2845, 14, (
+    (2398, 8, ''),
+    (2749, 1, '        if recovery_action == RECOVERY_ACTION_RESTORE:\n'),
+    (2759, 1, '        return visual_styles.consumer_fingerprint(color_style_config, creator_style_config, recovery_action)\n'),
+    (2842, 1, '        if str(recovery_action or RECOVERY_ACTION_NORMAL) == RECOVERY_ACTION_RESTORE:\n'),
+    (2850, 14, (
         '            duration_seconds = float(relay_duration_seconds or duration_seconds)\n'
         '            relay_config = {"event_count": int(relay_event_count), "time_ranges": str(relay_time_ranges or "")}\n'
     )),
-    (2953, 18, (
+    (2958, 18, (
         '        begin_recovery_record("MiniMaxH3PromptEnhancerT8", recovery_slot, api_mode, **({"metadata": metadata} if metadata else {}))\n'
         '        diagnostic = DiagnosticsRun("MiniMaxH3PromptEnhancerT8", api_mode, 4)\n'
     )),
-    (3010, 1, '                progress_callback=diagnostic.advance,\n'),
-    (3029, 2, '            mark_recovery_failed("MiniMaxH3PromptEnhancerT8", recovery_slot, error)\n'),
-    (3033, 2, '        complete_recovery_record("MiniMaxH3PromptEnhancerT8", recovery_slot, outputs if relay_enabled else (result,))\n'),
+    (3015, 1, '                progress_callback=diagnostic.advance,\n'),
+    (3034, 2, '            mark_recovery_failed("MiniMaxH3PromptEnhancerT8", recovery_slot, error)\n'),
+    (3038, 2, '        complete_recovery_record("MiniMaxH3PromptEnhancerT8", recovery_slot, outputs if relay_enabled else (result,))\n'),
 )
 
 

@@ -5,6 +5,11 @@ Semantic Versioning and match the versions published to the Comfy Registry.
 
 ## [Unreleased]
 
+## [1.47.6] - 2026-12-21
+
+- Fix MiniMax H3 video workflows that failed with "Unknown H3 recovery action" when a legacy workflow or hosted queue supplied 0, "0" or another non-restore value. These inputs now follow normal generation without requiring a workflow edit.
+- Keep explicit restore requests cache-only, including when no saved result exists. Cover normal and Prompt Relay outputs with regression tests. No new controls or changes to node IDs, widget order or connections.
+
 ## [1.47.5] - 2026-12-20
 
 - Fix excessive GPU memory pressure during local Qwen3.8 27B and Qwen4 GGUF loading in the in-process Python backends. Estimate the layer budget using available CUDA memory, model shards, projector size and the requested context. On supported Qwen4 builds, keep routed experts on the CPU when appropriate.

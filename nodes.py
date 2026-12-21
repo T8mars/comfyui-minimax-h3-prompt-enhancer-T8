@@ -2395,6 +2395,14 @@ def enhance_prompt(
             session.close()
 
 
+def _h3_recovery_action(value):
+    # Old positional workflows and hosted queues can send 0 or other widget
+    # values here. Only a restore request should bypass normal generation.
+    if isinstance(value, str) and value.strip().casefold() in (RECOVERY_ACTION_RESTORE, "restore"):
+        return RECOVERY_ACTION_RESTORE
+    return RECOVERY_ACTION_NORMAL
+
+
 class MiniMaxH3PromptEnhancer(io.ComfyNode):
     @classmethod
     def define_schema(cls):
@@ -2738,7 +2746,7 @@ class MiniMaxH3PromptEnhancer(io.ComfyNode):
 
     @classmethod
     def check_lazy_status(cls, speech_reference=_SPEECH_MISSING, recovery_action=RECOVERY_ACTION_NORMAL, storyboard_director_config=_SPEECH_MISSING, visual_marker_config=_SPEECH_MISSING, color_style_config=_SPEECH_MISSING, creator_style_config=_SPEECH_MISSING, **kwargs):
-        if recovery_action == RECOVERY_ACTION_RESTORE:
+        if _h3_recovery_action(recovery_action) == RECOVERY_ACTION_RESTORE:
             return []
         return (["speech_reference"] if speech_reference is None else []) + (
             ["storyboard_director_config"] if storyboard_director_config is None else []) + (
@@ -2748,7 +2756,7 @@ class MiniMaxH3PromptEnhancer(io.ComfyNode):
 
     @classmethod
     def fingerprint_inputs(cls, color_style_config=visual_styles.MISSING, creator_style_config=visual_styles.MISSING, recovery_action=RECOVERY_ACTION_NORMAL, **kwargs):
-        return visual_styles.consumer_fingerprint(color_style_config, creator_style_config, recovery_action)
+        return visual_styles.consumer_fingerprint(color_style_config, creator_style_config, _h3_recovery_action(recovery_action))
 
     @classmethod
     def validate_inputs(
@@ -2831,10 +2839,7 @@ class MiniMaxH3PromptEnhancer(io.ComfyNode):
         if relay_mode not in (NORMAL, RELAY):
             raise PromptEnhancerError("Unsupported Relay output mode.")
         relay_enabled = relay_mode == RELAY
-        # A stale or misspelled restore action must never start a new paid job.
-        if recovery_action not in (None, "", RECOVERY_ACTION_NORMAL, RECOVERY_ACTION_RESTORE):
-            raise PromptEnhancerError("Unknown H3 recovery action. No new request was sent.")
-        if recovery_action == RECOVERY_ACTION_RESTORE:
+        if _h3_recovery_action(recovery_action) == RECOVERY_ACTION_RESTORE:
             try:
                 cached = recover_outputs("MiniMaxH3PromptEnhancerT8", recovery_slot, 6 if relay_enabled else 1)
                 return io.NodeOutput(*( (*cached[:4], int(cached[4]), cached[5]) if relay_enabled else (cached[0], "", "", "", 0, "") ))
