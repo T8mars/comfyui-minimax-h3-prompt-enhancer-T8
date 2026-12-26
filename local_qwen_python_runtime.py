@@ -501,7 +501,7 @@ class LlamaPythonRuntime:
             "presence_penalty": 0.0 if think_mode else 1.5,
         }
         if not think_mode and self.mmproj is None:
-            options.update(self._text_options)
+            options.update(getattr(self, "_text_options", {}))
         if response_format is not None:
             options["response_format"] = response_format
         if not _supports_keyword_argument(self.llm.create_chat_completion, "presence_penalty"):

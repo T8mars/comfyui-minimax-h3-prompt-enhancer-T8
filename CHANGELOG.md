@@ -5,7 +5,11 @@ Semantic Versioning and match the versions published to the Comfy Registry.
 
 ## [Unreleased]
 
-## [1.47.7] - 2026-12-27
+## [1.47.8] - 2026-12-27
+
+- Ship the local Qwen thinking fix from the 1.47.7 candidate with a compatibility correction for Python runtime instances without text-specific options. Keep YuE2 JSON schema forwarding intact on both Python paths.
+
+## [1.47.7] - 2026-12-27 (candidate only)
 
 - Fix text-only local Qwen3.8 and Qwen3.5 generations that still produced reasoning with Thinking off. On llama-cpp-python builds without native template options, apply the switch to the embedded GGUF template before generation. Use a zero reasoning budget only for an open reasoning prefill when the sampler supports both controls.
 - Cover both in-process Python runtime paths. Preserve vision handling, explicit Thinking on, and the existing workflow controls. Add regression tests for native and older wheel signatures.
