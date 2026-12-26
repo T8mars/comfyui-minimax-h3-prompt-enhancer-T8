@@ -1,4 +1,4 @@
-"""Qwen4-exp's native template contract; shared by both distributions."""
+"""Qwen4-exp support and embedded Qwen text templates for both distributions."""
 from __future__ import annotations
 
 import inspect
@@ -107,19 +107,63 @@ def configure_chat(llm: Any, think_mode: bool, effort: str = "medium") -> None:
     if hasattr(handler, "extra_template_arguments"):
         handler.extra_template_arguments.update(arguments)
         return
-    from llama_cpp.llama_chat_format import Jinja2ChatFormatter
-
     template = llm.metadata.get("tokenizer.chat_template")
     if not isinstance(template, str) or not template.strip():
         raise ValueError("Qwen4 embedded chat template is missing.")
+    _set_text_handler(llm, template, arguments)
+
+
+def configure_qwen3_text(llm: Any) -> dict[str, Any]:
+    """Disable text reasoning on wheels without native chat_template_kwargs."""
+    metadata = getattr(llm, "metadata", None) or {}
+    if not str(metadata.get("general.architecture", "")).casefold().startswith("qwen3"):
+        return {}
+    template = metadata.get("tokenizer.chat_template")
+    if not isinstance(template, str):
+        return {}
+
+    # Qwen3.8 also injects an xhigh system instruction unless the switch is
+    # false. Close the block in the model's own template before sampling.
+    if "enable_thinking" in template:
+        try:
+            _set_text_handler(llm, template, {"enable_thinking": False, "preserve_thinking": False},
+                              include_eot=True)
+        except ImportError:
+            pass  # Some builds expose only the sampler controls.
+        else:
+            return {}
+
+    # Never force an extra closing token after a successfully closed prefill.
+    if "<think>" not in template.rsplit("add_generation_prompt", 1)[-1]:
+        return {}
+    try:
+        params = inspect.signature(llm.create_chat_completion).parameters
+    except (TypeError, ValueError):
+        return {}
+    if "reasoning_budget" in params and "reasoning_start_in_prompt" in params:
+        return {"reasoning_budget": 0, "reasoning_start_in_prompt": True}
+    return {}
+
+
+def _set_text_handler(
+    llm: Any, template: str, arguments: dict[str, Any], *, include_eot: bool = False,
+) -> None:
+    from llama_cpp.llama_chat_format import Jinja2ChatFormatter
+
     prefix = "".join(
         "{% set " + key + " = " + (str(value).lower() if isinstance(value, bool) else repr(value)) + " %}"
         for key, value in arguments.items()
     )
     eos, bos = llm.token_eos(), llm.token_bos()
+    stops = [eos] if eos >= 0 else []
+    if include_eot and hasattr(llm, "token_eot"):
+        eot = llm.token_eot()
+        if eot >= 0 and eot not in stops:
+            stops.append(eot)
+
     def token_text(token: int) -> str:
         return llm.detokenize([token], special=True).decode("utf-8", errors="replace") if token >= 0 else ""
     llm.chat_handler = Jinja2ChatFormatter(
         template=prefix + template, eos_token=token_text(eos), bos_token=token_text(bos),
-        stop_token_ids=[eos] if eos >= 0 else [],
+        stop_token_ids=stops,
     ).to_chat_handler()

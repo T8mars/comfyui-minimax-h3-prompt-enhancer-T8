@@ -5,6 +5,11 @@ Semantic Versioning and match the versions published to the Comfy Registry.
 
 ## [Unreleased]
 
+## [1.47.7] - 2026-12-27
+
+- Fix text-only local Qwen3.8 and Qwen3.5 generations that still produced reasoning with Thinking off. On llama-cpp-python builds without native template options, apply the switch to the embedded GGUF template before generation. Use a zero reasoning budget only for an open reasoning prefill when the sampler supports both controls.
+- Cover both in-process Python runtime paths. Preserve vision handling, explicit Thinking on, and the existing workflow controls. Add regression tests for native and older wheel signatures.
+
 ## [1.47.6] - 2026-12-21
 
 - Fix MiniMax H3 video workflows that failed with "Unknown H3 recovery action" when a legacy workflow or hosted queue supplied 0, "0" or another non-restore value. These inputs now follow normal generation without requiring a workflow edit.

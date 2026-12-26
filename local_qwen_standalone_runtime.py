@@ -66,9 +66,15 @@ NODE_ROOT = Path(__file__).resolve().parent
 RUNTIME_ROOT = NODE_ROOT / "runtime" / "local_qwen"
 RUNTIME_CONFIG_PATH = RUNTIME_ROOT / "runtime_config.json"
 try:
-    from .local_qwen4_support import is_qwen4, validate_python_runtime, configure_chat, template_arguments, asset_identity, final_answer
+    from .local_qwen4_support import (
+        is_qwen4, validate_python_runtime, configure_chat, configure_qwen3_text,
+        template_arguments, asset_identity, final_answer,
+    )
 except ImportError:
-    from local_qwen4_support import is_qwen4, validate_python_runtime, configure_chat, template_arguments, asset_identity, final_answer
+    from local_qwen4_support import (
+        is_qwen4, validate_python_runtime, configure_chat, configure_qwen3_text,
+        template_arguments, asset_identity, final_answer,
+    )
 
 LLAMA_CPP_PYTHON_WHEELS_URL = "https://github.com/JamePeng/llama-cpp-python/releases"
 DEFAULT_MODEL_FILENAME = "Qwen3.8-27B-Q4_K_M.gguf"
@@ -727,6 +733,7 @@ class LlamaPythonRuntime:
         self.think_mode = bool(think_mode)
         self.llm: Any = None
         self.chat_handler: Any = None
+        self._text_options: dict[str, Any] = {}
         self._stop_lock = threading.RLock()
 
     @property
@@ -829,6 +836,8 @@ class LlamaPythonRuntime:
             if self._qwen4:
                 configure_chat(self.llm, self.think_mode)
                 self.chat_handler = self.llm.chat_handler
+            elif self.mmproj is None and not self.think_mode and "chat_template_kwargs" not in llama_parameters:
+                self._text_options = configure_qwen3_text(self.llm)
         except (TypeError, ValueError, RuntimeError, OSError) as error:
             self.stop()
             raise LocalQwenRuntimeError(
@@ -892,6 +901,8 @@ class LlamaPythonRuntime:
             "repeat_penalty": 1.0,
             "presence_penalty": 0.0 if think_mode else 1.5,
         }
+        if not think_mode and self.mmproj is None:
+            options.update(self._text_options)
         if response_format is not None:
             options["response_format"] = response_format
         if not _supports_keyword_argument(self.llm.create_chat_completion, "presence_penalty"):
