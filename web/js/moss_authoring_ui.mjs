@@ -1,5 +1,5 @@
 import { restoreNamedWidgetValues, serializeNamedWidgetValues, syncNamedWidgetSerialization } from "./widget_state.mjs";
-import { ensureUniqueSlot, RECOVERY_SLOT_PROPERTY } from "./completion_recovery_core.mjs";
+import { ensureBoundSlot, recoveryTarget, RECOVERY_SLOT_PROPERTY } from "./completion_recovery_core.mjs";
 
 export const DIRECTOR_ID = "MOSSAuthoringDirectorT8";
 export const DIRECTOR_STATE = "t8_moss_authoring_widgets_v1";
@@ -74,12 +74,12 @@ export function savedDirectorValues(data) {
     return namedMap(Object.fromEntries(DIRECTOR_NAMES.map((name, index) => [name, data.widgets_values[index]])), data);
 }
 
-export function ensureDirectorSlot(node) {
+export function ensureDirectorSlot(node, serialized) {
     const widget = node.widgets?.find(item => item.name === "recovery_slot");
     if (widget && (typeof widget.value !== "string" || widget.value && !/^[A-Za-z0-9._:-]{8,160}$/.test(widget.value))) widget.value = "";
     const property = node.properties?.[RECOVERY_SLOT_PROPERTY];
     if (property && (typeof property !== "string" || !/^[A-Za-z0-9._:-]{8,160}$/.test(property))) delete node.properties[RECOVERY_SLOT_PROPERTY];
-    return ensureUniqueSlot(node, widget);
+    return ensureBoundSlot(node, node.t8AuthoringRoot?.() || node.graph?.rootGraph || node.graph, serialized);
 }
 
 export function configureDirector(node, data, original, args) {
@@ -100,7 +100,7 @@ export function configureDirector(node, data, original, args) {
 }
 
 export function serializeDirector(node, data) {
-    ensureDirectorSlot(node);
+    ensureDirectorSlot(node, data);
     data.widgets_values = serializeNamedWidgetValues(node, DIRECTOR_NAMES, (name, value) => name === "recovery_action" ? "normal" : value);
     syncNamedWidgetSerialization(data, DIRECTOR_NAMES);
     data.properties = { ...(data.properties || {}), [DIRECTOR_STATE]: { ...data.widgets_values_named },
@@ -176,18 +176,20 @@ export async function restoreDirector({ node, fetchFn, queuePrompt, alertFn }) {
     const active = () => currentRequest(node, slot, graph, epoch);
     const action = node.widgets?.find(widget => widget.name === "recovery_action");
     try {
+        const root = () => node.t8AuthoringRoot?.() || graph?.rootGraph || graph;
+        const target = recoveryTarget(node, root(), slot);
         if (!action || !slot || !graph || typeof fetchFn !== "function" || typeof queuePrompt !== "function") throw new Error("unavailable");
-        const response = await fetchFn(`/t8-prompt-enhancer/moss-authoring/status/${encodeURIComponent(slot)}`,
+        const response = await fetchFn(`/t8-prompt-enhancer/moss-authoring/status/${encodeURIComponent(target.slot)}`,
             { cache: "no-store", headers: { Accept: "application/json" } });
         if (!response.ok) throw new Error("status");
         const status = await response.json();
-        if (!active()) return false;
+        if (!active() || recoveryTarget(node, root(), slot).id !== target.id) return false;
         if (status?.recoverable !== true) {
             alertFn?.("没有可恢复的完整集合，或结果已过期。不会自动重新生成 / No complete cached collection; no generation was queued.");
             return false;
         }
         action.value = "restore_last";
-        await queuePrompt(0, 1, [node.id]);
+        await queuePrompt(0, 1, [target.id]);
         return true;
     } catch {
         if (active()) alertFn?.("恢复检查失败，未重新生成 / Recovery check failed; no automatic generation.");
@@ -205,12 +207,14 @@ export async function inspectDirector({ node, fetchFn, showText, alertFn }) {
     const slot = ensureDirectorSlot(node), graph = node.graph, epoch = node.t8AuthoringEpoch || 0;
     const active = () => currentRequest(node, slot, graph, epoch);
     try {
+        const root = () => node.t8AuthoringRoot?.() || graph?.rootGraph || graph;
+        const target = recoveryTarget(node, root(), slot);
         if (!slot || !graph || typeof fetchFn !== "function") throw new Error("unavailable");
-        const response = await fetchFn(`/t8-prompt-enhancer/moss-authoring/draft/${encodeURIComponent(slot)}`,
+        const response = await fetchFn(`/t8-prompt-enhancer/moss-authoring/draft/${encodeURIComponent(target.slot)}`,
             { cache: "no-store", headers: { Accept: "application/json" } });
         if (!response.ok) throw new Error("missing");
         const artifact = await response.json();
-        if (!active()) return false;
+        if (!active() || recoveryTarget(node, root(), slot).id !== target.id) return false;
         if (artifact?.schema_version !== "t8-moss-authoring-inspection/v1" || artifact.inspection_only !== true || artifact.complete !== false) throw new Error("not inspection");
         const text = JSON.stringify(artifact, null, 2);
         if (new TextEncoder().encode(JSON.stringify(artifact)).length > 2 * 1024 * 1024) throw new Error("budget");

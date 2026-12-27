@@ -137,7 +137,7 @@ export function configureMoss(node, data, original, args) {
 }
 
 export function serializeMoss(node, data) {
-    node.t8EnsureRecoverySlot?.();
+    node.t8EnsureRecoverySlot?.(data);
     data.widgets_values = serializeNamedWidgetValues(node, MOSS_NAMES, (name, value) =>
         name === "recovery_action" ? "normal" : name === "control_after_generate" ? value ?? "randomize"
             : name === "authoring_profile" ? MOSS_PROFILES.includes(value) ? value : CLASSIC : value);

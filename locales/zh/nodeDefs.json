@@ -11,9 +11,58 @@
       "creative_preset": {"name": "MiniMax 官方创意预设"},
       "case_template": {"name": "非官方模板（案例 / 社区 Skill）"},
       "api_mode": {"name": "API 模式"},
-      "api_key": {"name": "API Key"}
+      "api_key": {"name": "API Key"},
+      "description_word_target": {"name": "目标长度（0=自动）"},
+      "prompt_mode": {"name": "提示词模式"},
+      "official_skill_profile": {"name": "核心写作 Skill"},
+      "ai_workshop_model": {"name": "AI 工坊模型"},
+      "first_frame": {"name": "首帧"},
+      "last_frame": {"name": "尾帧"},
+      "reference_images": {"name": "参考图片"},
+      "reference_videos": {"name": "参考视频"},
+      "reference_context": {"name": "参考素材补充"},
+      "constraints": {"name": "硬性要求与排除项"},
+      "reference_template": {"name": "参考模板"},
+      "custom_model": {"name": "自定义模型 ID"},
+      "openai_base_url": {"name": "OpenAI 兼容接口地址"},
+      "openai_video_urls": {"name": "兼容接口视频地址"},
+      "seed": {"name": "创作种子"},
+      "local_model": {"name": "本地 GGUF 主模型"},
+      "local_mmproj": {"name": "本地视觉投影器"},
+      "local_context_size": {"name": "本地上下文长度（Token）"},
+      "local_max_tokens": {"name": "本地输出 Token（含思考）"},
+      "local_think_mode": {"name": "本地思考模式"},
+      "local_reasoning_effort": {"name": "本地推理强度"},
+      "local_video_sample_fps": {"name": "视频采样帧率（FPS）"},
+      "local_unload_policy": {"name": "本地模型卸载策略"},
+      "local_comfy_memory_policy": {"name": "ComfyUI 显存策略"},
+      "recovery_slot": {"name": "结果恢复位置（内部）"},
+      "recovery_action": {"name": "恢复操作（内部）"},
+      "performance_director_config": {"name": "表演导演配置"},
+      "provider_config": {"name": "共享 LLM 渠道配置"},
+      "character_performance_bible": {"name": "角色表演圣经"},
+      "relay_mode": {"name": "输出模式"},
+      "relay_event_count": {"name": "Relay 事件数（0=自动，非镜头数）"},
+      "relay_duration_seconds": {"name": "Relay 精确秒数（0=沿用目标时长）"},
+      "relay_time_ranges": {"name": "Relay 指定时间（选填）"},
+      "director_skill": {"name": "定向创作 Skill（非官方）"},
+      "quality_mode": {"name": "输出质量流程"},
+      "creation_mode": {"name": "动作编排"},
+      "combat_camera_config": {"name": "战斗运镜配置"},
+      "speech_reference": {"name": "语音 / 字幕参考"},
+      "storyboard_director_config": {"name": "分镜强化（实验）"},
+      "visual_marker_config": {"name": "空间标记增强（实验）"},
+      "color_style_config": {"name": "色彩风格"},
+      "creator_style_config": {"name": "导演风格"}
     },
-    "outputs": {"0": {"name": "增强提示词"}}
+    "outputs": {
+      "0": {"name": "增强提示词"},
+      "1": {"name": "全局提示词"},
+      "2": {"name": "分段提示词"},
+      "3": {"name": "时间范围"},
+      "4": {"name": "Relay 长度"},
+      "5": {"name": "Relay 报告"}
+    }
   },
   "Seedance20PromptEnhancerT8": {
     "display_name": "Seedance 2.0 提示词增强器（云端 / 本地 GGUF）",
@@ -25,7 +74,50 @@
       "rewrite_mode": {"name": "改写模式"},
       "case_template": {"name": "非官方模板（案例 / 社区 Skill）"},
       "api_mode": {"name": "LLM API 模式"},
-      "api_key": {"name": "提示词增强 LLM API Key"}
+      "api_key": {"name": "提示词增强 LLM API Key"},
+      "complexity_mode": {"name": "复杂度"},
+      "output_detail": {"name": "输出详细程度"},
+      "output_language": {"name": "输出语言"},
+      "prompt_mode": {"name": "提示词模式"},
+      "reference_syntax": {"name": "素材引用格式"},
+      "subtitle_policy": {"name": "字幕策略"},
+      "stability_constraints": {"name": "稳定性约束"},
+      "ai_workshop_model": {"name": "AI 工坊模型"},
+      "first_frame": {"name": "首帧"},
+      "last_frame": {"name": "尾帧"},
+      "reference_images": {"name": "参考图片"},
+      "reference_videos": {"name": "参考视频"},
+      "custom_length_target": {"name": "自定义长度（0=自动）"},
+      "reference_roles": {"name": "参考素材用途"},
+      "reference_context": {"name": "参考素材补充"},
+      "constraints": {"name": "硬性要求与排除项"},
+      "reference_template": {"name": "参考模板"},
+      "custom_model": {"name": "自定义模型 ID"},
+      "openai_base_url": {"name": "OpenAI 兼容接口地址"},
+      "openai_video_urls": {"name": "兼容接口视频地址"},
+      "seed": {"name": "创作种子"},
+      "local_model": {"name": "本地 GGUF 主模型"},
+      "local_mmproj": {"name": "本地视觉投影器"},
+      "local_context_size": {"name": "本地上下文长度（Token）"},
+      "local_max_tokens": {"name": "本地输出 Token（含思考）"},
+      "local_think_mode": {"name": "本地思考模式"},
+      "local_reasoning_effort": {"name": "本地推理强度"},
+      "local_video_sample_fps": {"name": "视频采样帧率（FPS）"},
+      "local_unload_policy": {"name": "本地模型卸载策略"},
+      "local_comfy_memory_policy": {"name": "ComfyUI 显存策略"},
+      "recovery_slot": {"name": "结果恢复位置（内部）"},
+      "recovery_action": {"name": "恢复操作（内部）"},
+      "performance_director_config": {"name": "表演导演配置"},
+      "provider_config": {"name": "共享 LLM 渠道配置"},
+      "character_performance_bible": {"name": "角色表演圣经"},
+      "director_skill": {"name": "定向创作 Skill（非官方）"},
+      "quality_mode": {"name": "输出质量流程"},
+      "creation_mode": {"name": "动作编排"},
+      "combat_camera_config": {"name": "战斗运镜配置"},
+      "speech_reference": {"name": "语音 / 字幕参考"},
+      "storyboard_director_config": {"name": "分镜强化（实验）"},
+      "color_style_config": {"name": "色彩风格"},
+      "creator_style_config": {"name": "导演风格"}
     },
     "outputs": {"0": {"name": "增强提示词"}}
   },
@@ -38,7 +130,42 @@
       "lyrics_language": {"name": "歌词语言"},
       "quality_mode": {"name": "质量模式"},
       "api_mode": {"name": "LLM API 模式"},
-      "api_key": {"name": "LLM API Key"}
+      "api_key": {"name": "LLM API Key"},
+      "target_duration_seconds": {"name": "目标时长（秒，0=自动）"},
+      "rewrite_mode": {"name": "改写幅度"},
+      "structure_preset": {"name": "曲式预设"},
+      "fixed_bpm": {"name": "固定 BPM（0=自动）"},
+      "meter": {"name": "拍号"},
+      "caption_language": {"name": "音乐描述语言"},
+      "caption_target_words": {"name": "描述词数（0=官方 250–450）"},
+      "ai_workshop_model": {"name": "AI 工坊模型"},
+      "seed": {"name": "创作种子"},
+      "lyrics_edit_scope": {"name": "歌词修改范围"},
+      "lyrics_edit_section": {"name": "修改段落"},
+      "lyrics_edit_occurrence": {"name": "段落序号（0=全部）"},
+      "semantic_profile_mode": {"name": "歌词语义画像"},
+      "stage_cache": {"name": "阶段续跑缓存"},
+      "custom_structure": {"name": "自定义曲式"},
+      "lyrics_edit_request": {"name": "改词要求"},
+      "constraints_and_exclusions": {"name": "约束与排除项"},
+      "custom_lyrics_language": {"name": "自定义歌词语言"},
+      "key_scale": {"name": "调性与调式"},
+      "custom_meter": {"name": "自定义拍号"},
+      "custom_model": {"name": "自定义模型 ID"},
+      "openai_base_url": {"name": "OpenAI 兼容接口地址"},
+      "manual_lyrics_profile": {"name": "手动歌词画像"},
+      "local_model": {"name": "本地 GGUF 主模型"},
+      "local_context_size": {"name": "本地上下文长度（Token）"},
+      "local_max_tokens": {"name": "本地输出 Token（含思考）"},
+      "local_think_mode": {"name": "本地思考模式"},
+      "local_reasoning_effort": {"name": "本地推理强度"},
+      "local_unload_policy": {"name": "本地模型卸载策略"},
+      "local_comfy_memory_policy": {"name": "ComfyUI 显存策略"},
+      "recovery_slot": {"name": "结果恢复位置（内部）"},
+      "recovery_action": {"name": "恢复操作（内部）"},
+      "provider_config": {"name": "共享 LLM 渠道配置"},
+      "lyric_plan": {"name": "歌词规划"},
+      "arrangement_plan": {"name": "编曲规划"}
     },
     "outputs": {
       "0": {"name": "歌词"},
@@ -57,7 +184,24 @@
       "wh_ratio": {"name": "尺寸比例"},
       "transparent_alpha": {"name": "透明通道 / RGBA"},
       "api_mode": {"name": "API 模式"},
-      "api_key": {"name": "API Key"}
+      "api_key": {"name": "API Key"},
+      "ai_workshop_model": {"name": "AI 工坊模型"},
+      "custom_model": {"name": "自定义模型 ID"},
+      "openai_base_url": {"name": "OpenAI 兼容接口地址"},
+      "seed": {"name": "创作种子"},
+      "local_model": {"name": "本地 GGUF 主模型"},
+      "local_mmproj": {"name": "本地视觉投影器"},
+      "local_context_size": {"name": "本地上下文长度（Token）"},
+      "local_max_tokens": {"name": "本地输出 Token（含思考）"},
+      "local_think_mode": {"name": "本地思考模式"},
+      "local_reasoning_effort": {"name": "本地推理强度"},
+      "local_video_sample_fps": {"name": "视频采样帧率（FPS）"},
+      "local_unload_policy": {"name": "本地模型卸载策略"},
+      "local_comfy_memory_policy": {"name": "ComfyUI 显存策略"},
+      "recovery_slot": {"name": "结果恢复位置（内部）"},
+      "recovery_action": {"name": "恢复操作（内部）"},
+      "provider_config": {"name": "共享 LLM 渠道配置"},
+      "rewrite_profile": {"name": "图像编辑规则"}
     },
     "outputs": {
       "0": {"name": "图像提示词"},
@@ -74,7 +218,28 @@
       "openai_base_url": {"name": "OpenAI Base URL"},
       "custom_model": {"name": "自定义模型 ID"},
       "temperature_policy": {"name": "temperature 策略"},
-      "extra_parameters_json": {"name": "附加请求参数 JSON（白名单）"}
+      "extra_parameters_json": {"name": "附加请求参数 JSON（白名单）"},
+      "local_model": {"name": "本地 GGUF 主模型"},
+      "local_mmproj": {"name": "本地视觉投影器"},
+      "local_context_size": {"name": "本地上下文长度（Token）"},
+      "local_max_tokens": {"name": "本地输出 Token（含思考）"},
+      "local_think_mode": {"name": "本地思考模式"},
+      "local_reasoning_effort": {"name": "本地推理强度"},
+      "local_video_sample_fps": {"name": "视频采样帧率（FPS）"},
+      "local_unload_policy": {"name": "本地模型卸载策略"},
+      "local_comfy_memory_policy": {"name": "ComfyUI 显存策略"},
+      "ai_workshop_model": {"name": "AI 工坊模型"},
+      "strata_url": {"name": "Strata 服务地址"},
+      "strata_model": {"name": "Strata 模型"},
+      "strata_credential_alias": {"name": "Strata 凭据别名"},
+      "strata_reasoning_effort": {"name": "Strata 推理强度"},
+      "strata_max_tokens": {"name": "Strata 输出 Token（0=剩余上下文，含思考）"},
+      "strata_reasoning_budget_tokens": {"name": "Strata 思考预算（Token）"},
+      "strata_video_mode": {"name": "Strata 视频模式"},
+      "strata_video_sample_fps": {"name": "Strata 视频采样帧率"},
+      "strata_video_max_frames": {"name": "每视频采样上限（总计最多 64 帧）"},
+      "strata_timeout_s": {"name": "Strata 总超时（秒，含排队与纠正）"},
+      "strata_allow_private_network": {"name": "允许访问私有网络"}
     },
     "outputs": {"0": {"name": "渠道配置"}}
   },
@@ -87,7 +252,8 @@
       "expected_language": {"name": "期望语言"},
       "instrumental": {"name": "纯器乐"},
       "task_intent": {"name": "任务意图（可选）"},
-      "duration_seconds": {"name": "目标时长（0=自动）"}
+      "duration_seconds": {"name": "目标时长（0=自动）"},
+      "source_prompt": {"name": "原始提示词"}
     },
     "outputs": {
       "0": {"name": "原提示词"},
@@ -121,7 +287,11 @@
       "ability_costs_and_limits": {"name": "能力代价与不可做事项"},
       "knowledge_gaps": {"name": "人物知情差"},
       "previous_state_json": {"name": "上一版状态 JSON（可选）"},
-      "previous_state": {"name": "上一版项目状态（可选，推荐直连）"}
+      "previous_state": {"name": "上一版项目状态（可选，推荐直连）"},
+      "project_brief": {"name": "项目说明"},
+      "confirmed_stages": {"name": "已确认阶段"},
+      "revision_note": {"name": "修订说明"},
+      "continuity_anchors": {"name": "连续性锚点"}
     },
     "outputs": {
       "0": {"name": "影视项目状态"},
@@ -161,7 +331,25 @@
   },
   "T8CreativeDirector": {
     "display_name": "T8 创作总控",
-    "inputs": {"premise": {"name": "创作核心（必填）"}},
+    "inputs": {
+      "premise": {"name": "创作核心（必填）"},
+      "audience_policy": {"name": "受众策略"},
+      "narrative_policy": {"name": "叙事策略"},
+      "identity_policy": {"name": "角色身份策略"},
+      "world_policy": {"name": "世界设定策略"},
+      "visual_policy": {"name": "视觉策略"},
+      "motion_policy": {"name": "运动策略"},
+      "sound_policy": {"name": "声音策略"},
+      "audience_and_use": {"name": "受众与用途"},
+      "narrative_arc": {"name": "故事弧线"},
+      "character_identity": {"name": "角色身份"},
+      "world_and_space": {"name": "世界与空间"},
+      "visual_language": {"name": "视觉语言"},
+      "motion_and_editing": {"name": "运动与剪辑"},
+      "sound_and_music": {"name": "声音与音乐"},
+      "exclusions": {"name": "排除项"},
+      "evolution_permissions": {"name": "允许的变化"}
+    },
     "outputs": {"0": {"name": "创作总纲"}, "1": {"name": "总纲文本"}, "2": {"name": "总纲 JSON"}}
   },
   "T8CreativeContextAssembler": {
@@ -171,22 +359,62 @@
   },
   "T8DirectedRevision": {
     "display_name": "T8 定向修改",
-    "inputs": {"original_prompt": {"name": "原提示词（必填）"}, "revision_request": {"name": "修改要求（必填）"}, "locked_anchors": {"name": "必须保留"}},
+    "inputs": {
+      "original_prompt": {"name": "原提示词（必填）"}, "revision_request": {"name": "修改要求（必填）"}, "locked_anchors": {"name": "必须保留"},
+      "rewrite_mode": {"name": "改写幅度"},
+      "output_language": {"name": "输出语言"},
+      "seed": {"name": "创作种子"},
+      "creative_brief": {"name": "创意简报"},
+      "api_key": {"name": "API 密钥"},
+      "provider_config": {"name": "共享 LLM 渠道配置"}
+    },
     "outputs": {"0": {"name": "修改后提示词"}, "1": {"name": "修改报告 JSON"}, "2": {"name": "差异对比"}}
   },
   "T8LongFormPlanner": {
     "display_name": "T8 长视频分段导演",
-    "inputs": {"concept": {"name": "全片创意 / 剧本（必填）"}, "total_duration_seconds": {"name": "全片总时长（秒）"}, "segment_duration_seconds": {"name": "目标单段时长（秒）"}, "contract_failure_policy": {"name": "协议失败处理"}},
+    "inputs": {
+      "concept": {"name": "全片创意 / 剧本（必填）"}, "total_duration_seconds": {"name": "全片总时长（秒）"}, "segment_duration_seconds": {"name": "目标单段时长（秒）"}, "contract_failure_policy": {"name": "协议失败处理"},
+      "model_target": {"name": "目标模型"},
+      "transition_policy": {"name": "转场策略"},
+      "rewrite_mode": {"name": "改写幅度"},
+      "output_language": {"name": "输出语言"},
+      "seed": {"name": "创作种子"},
+      "creative_brief": {"name": "创意简报"},
+      "continuity_anchors": {"name": "连续性锚点"},
+      "api_key": {"name": "API 密钥"},
+      "provider_config": {"name": "共享 LLM 渠道配置"},
+      "film_project_state": {"name": "影视项目状态"}
+    },
     "outputs": {"0": {"name": "全局连续性总纲"}, "1": {"name": "H3 分段 JSON"}, "2": {"name": "Seedance 2.0 分段 JSON"}, "3": {"name": "段间交接表 JSON"}}
   },
   "T8ReferenceRoleMapper": {
     "display_name": "T8 多素材角色导演",
-    "inputs": {"project_intent": {"name": "创作意图（必填）"}, "asset_notes": {"name": "素材说明 / 禁止借用项"}},
+    "inputs": {
+      "project_intent": {"name": "创作意图（必填）"}, "asset_notes": {"name": "素材说明 / 禁止借用项"},
+      "rewrite_mode": {"name": "改写幅度"},
+      "output_language": {"name": "报告语言"},
+      "seed": {"name": "创作种子"},
+      "reference_images": {"name": "参考图片"},
+      "reference_videos": {"name": "参考视频"},
+      "creative_brief": {"name": "创意简报"},
+      "api_key": {"name": "API 密钥"},
+      "provider_config": {"name": "共享 LLM 渠道配置"}
+    },
     "outputs": {"0": {"name": "素材角色表"}, "1": {"name": "角色表 JSON"}, "2": {"name": "覆盖与冲突报告"}, "3": {"name": "增强器参考上下文"}}
   },
   "T8CreativeCandidateLab": {
     "display_name": "T8 多方案实验室",
-    "inputs": {"concept": {"name": "创作需求（必填）"}, "candidate_count": {"name": "候选数量（一次请求）"}, "divergence": {"name": "方向差异"}},
+    "inputs": {
+      "concept": {"name": "创作需求（必填）"}, "candidate_count": {"name": "候选数量（一次请求）"}, "divergence": {"name": "方向差异"},
+      "model_target": {"name": "目标模型"},
+      "rewrite_mode": {"name": "改写幅度"},
+      "output_language": {"name": "输出语言"},
+      "seed": {"name": "创作种子"},
+      "creative_brief": {"name": "创意简报"},
+      "must_keep": {"name": "必须保留的元素"},
+      "api_key": {"name": "API 密钥"},
+      "provider_config": {"name": "共享 LLM 渠道配置"}
+    },
     "outputs": {"0": {"name": "候选 JSON"}, "1": {"name": "方案对比报告"}, "2": {"name": "候选 1"}, "3": {"name": "候选 2"}, "4": {"name": "候选 3"}, "5": {"name": "候选 4"}}
   },
   "T8CreativeCandidateSelector": {
@@ -196,42 +424,129 @@
   },
   "T8StoryboardPack": {
     "display_name": "T8 分镜创作包",
-    "inputs": {"concept": {"name": "创意 / 已选方案（必填）"}, "duration_seconds": {"name": "目标时长（秒）"}, "shot_count": {"name": "镜头数量"}, "contract_failure_policy": {"name": "协议失败处理"}},
+    "inputs": {
+      "concept": {"name": "创意 / 已选方案（必填）"}, "duration_seconds": {"name": "目标时长（秒）"}, "shot_count": {"name": "镜头数量"}, "contract_failure_policy": {"name": "协议失败处理"},
+      "model_target": {"name": "目标模型"},
+      "rewrite_mode": {"name": "改写幅度"},
+      "output_language": {"name": "输出语言"},
+      "seed": {"name": "创作种子"},
+      "creative_brief": {"name": "创意简报"},
+      "reference_role_map": {"name": "素材用途映射"},
+      "performance_director_config": {"name": "表演导演配置"},
+      "api_key": {"name": "API 密钥"},
+      "provider_config": {"name": "共享 LLM 渠道配置"},
+      "film_project_state": {"name": "影视项目状态"},
+      "character_performance_bible": {"name": "角色表演圣经"}
+    },
     "outputs": {"0": {"name": "全局提示词"}, "1": {"name": "镜头表 JSON"}, "2": {"name": "关键帧提示词 JSON"}, "3": {"name": "转场与声音 JSON"}}
   },
   "T8CreativeDNAMixer": {
     "display_name": "T8 Creative DNA 案例机制融合",
-    "inputs": {"instance_intent": {"name": "你的创作内容（必填）"}, "structure_case": {"name": "结构来源"}, "camera_case": {"name": "镜头来源"}, "payoff_case": {"name": "高潮 / 收尾来源"}},
+    "inputs": {
+      "instance_intent": {"name": "你的创作内容（必填）"}, "structure_case": {"name": "结构来源"}, "camera_case": {"name": "镜头来源"}, "payoff_case": {"name": "高潮 / 收尾来源"},
+      "model_target": {"name": "目标模型"}
+    },
     "outputs": {"0": {"name": "Creative DNA 融合"}, "1": {"name": "融合指令"}, "2": {"name": "融合 JSON"}}
   },
   "T8PersonalCreativePreset": {
     "display_name": "T8 工作流内个人创意预设",
-    "inputs": {"preset_name": {"name": "预设名称（必填）"}, "purpose": {"name": "用途（必填）"}, "rights_confirmation": {"name": "素材与规则权利确认"}},
+    "inputs": {
+      "preset_name": {"name": "预设名称（必填）"}, "purpose": {"name": "用途（必填）"}, "rights_confirmation": {"name": "素材与规则权利确认"},
+      "recommended_input": {"name": "推荐输入格式"},
+      "structure_anchors": {"name": "结构锚点"},
+      "creative_rules": {"name": "创作规则"},
+      "exclusions": {"name": "排除项"}
+    },
     "outputs": {"0": {"name": "个人预设"}, "1": {"name": "预设指令"}, "2": {"name": "预设 JSON"}}
   },
   "T8MusicCreativeLab": {
     "display_name": "T8 音乐创作实验室",
-    "inputs": {"operation": {"name": "操作"}, "music_idea": {"name": "音乐创意（必填）"}, "lyrics_language": {"name": "歌词语言"}, "candidate_count": {"name": "候选数量"}},
+    "inputs": {
+      "operation": {"name": "操作"}, "music_idea": {"name": "音乐创意（必填）"}, "lyrics_language": {"name": "歌词语言"}, "candidate_count": {"name": "候选数量"},
+      "rewrite_mode": {"name": "改写幅度"},
+      "seed": {"name": "创作种子"},
+      "source_lyrics": {"name": "原始歌词"},
+      "source_caption": {"name": "原始音乐描述"},
+      "custom_language": {"name": "自定义歌词语言"},
+      "edit_request": {"name": "修改要求"},
+      "locked_text": {"name": "原样保留的歌词"},
+      "api_key": {"name": "API 密钥"},
+      "provider_config": {"name": "共享 LLM 渠道配置"}
+    },
     "outputs": {"0": {"name": "已选结果"}, "1": {"name": "候选 JSON"}, "2": {"name": "歌名 JSON"}, "3": {"name": "软性 QA 报告"}, "4": {"name": "版本差异"}}
   },
   "T8CreativeVersionStack": {
     "display_name": "T8 创意版本栈",
-    "inputs": {"base_version": {"name": "版本 1（必填）"}, "selected_version": {"name": "选择版本（1–8）"}, "version_notes": {"name": "版本说明"}},
+    "inputs": {
+      "base_version": {"name": "版本 1（必填）"}, "selected_version": {"name": "选择版本（1–8）"}, "version_notes": {"name": "版本说明"},
+      "versions": {"name": "版本集合"}
+    },
     "outputs": {"0": {"name": "已选文本"}, "1": {"name": "版本历史 JSON"}, "2": {"name": "与上一版差异"}}
   },
   "T8MusicVideoBeatSheet": {
     "display_name": "T8 音乐视频节拍导演",
-    "inputs": {"video_intent": {"name": "MV / 视频意图（必填）"}, "lyrics": {"name": "歌词（可选）"}, "music_caption": {"name": "Music Caption（可选）"}, "known_bpm": {"name": "已知 BPM（0=未知）"}},
+    "inputs": {
+      "video_intent": {"name": "MV / 视频意图（必填）"}, "lyrics": {"name": "歌词（可选）"}, "music_caption": {"name": "Music Caption（可选）"}, "known_bpm": {"name": "已知 BPM（0=未知）"},
+      "duration_seconds": {"name": "时长（秒）"},
+      "shot_count": {"name": "镜头数量"},
+      "output_language": {"name": "输出语言"},
+      "rewrite_mode": {"name": "改写幅度"},
+      "seed": {"name": "创作种子"},
+      "known_time_cues": {"name": "已知时间点、Drop 与重音"},
+      "api_key": {"name": "API 密钥"},
+      "provider_config": {"name": "共享 LLM 渠道配置"}
+    },
     "outputs": {"0": {"name": "节拍表"}, "1": {"name": "节拍表 JSON"}, "2": {"name": "H3 导演方案"}, "3": {"name": "Seedance 2.0 导演方案"}}
   },
   "T8LyricWriter": {
     "display_name": "T8 作词规划器",
-    "inputs": {"music_idea": {"name": "创作主题（必填）"}, "lyrics_mode": {"name": "歌词模式"}, "lyrics_language": {"name": "歌词语言"}, "api_mode": {"name": "LLM 渠道"}, "api_key": {"name": "LLM API Key"}, "provider_config": {"name": "共享 LLM 渠道配置（可选）"}},
+    "inputs": {
+      "music_idea": {"name": "创作主题（必填）"}, "lyrics_mode": {"name": "歌词模式"}, "lyrics_language": {"name": "歌词语言"}, "api_mode": {"name": "LLM 渠道"}, "api_key": {"name": "LLM API Key"}, "provider_config": {"name": "共享 LLM 渠道配置（可选）"},
+      "song_type": {"name": "歌曲类型"},
+      "quality_mode": {"name": "输出质量流程"},
+      "seed": {"name": "创作种子"},
+      "ai_workshop_model": {"name": "AI 工坊模型"},
+      "llm_max_tokens": {"name": "创作模型输出 Token 预算"},
+      "local_model": {"name": "本地 GGUF 主模型"},
+      "local_context_size": {"name": "本地上下文长度（Token）"},
+      "local_max_tokens": {"name": "本地输出 Token（含思考）"},
+      "local_think_mode": {"name": "本地思考模式"},
+      "local_reasoning_effort": {"name": "本地推理强度"},
+      "local_unload_policy": {"name": "本地模型卸载策略"},
+      "local_comfy_memory_policy": {"name": "ComfyUI 显存策略"},
+      "to_whom": {"name": "写给谁"},
+      "at_what_moment": {"name": "发生在什么时刻"},
+      "anchor_object": {"name": "核心物件"},
+      "existing_lyrics": {"name": "已有歌词"},
+      "structure": {"name": "歌曲结构"},
+      "constraints": {"name": "硬性要求与排除项"},
+      "custom_model": {"name": "自定义模型 ID"},
+      "openai_base_url": {"name": "OpenAI 兼容接口地址"}
+    },
     "outputs": {"0": {"name": "歌词"}, "1": {"name": "作词计划 JSON"}, "2": {"name": "作词报告 JSON"}}
   },
   "T8ArrangementPlanner": {
     "display_name": "T8 编曲规划器",
-    "inputs": {"music_idea": {"name": "音乐创意（必填）"}, "genre": {"name": "曲风"}, "instruments": {"name": "乐器与人声"}, "bpm": {"name": "BPM（0=AUTO）"}, "meter": {"name": "拍号"}, "key_scale": {"name": "调性"}, "api_mode": {"name": "LLM 渠道"}, "api_key": {"name": "LLM API Key"}, "provider_config": {"name": "共享 LLM 渠道配置（可选）"}},
+    "inputs": {
+      "music_idea": {"name": "音乐创意（必填）"}, "genre": {"name": "曲风"}, "instruments": {"name": "乐器与人声"}, "bpm": {"name": "BPM（0=AUTO）"}, "meter": {"name": "拍号"}, "key_scale": {"name": "调性"}, "api_mode": {"name": "LLM 渠道"}, "api_key": {"name": "LLM API Key"}, "provider_config": {"name": "共享 LLM 渠道配置（可选）"},
+      "target_duration_seconds": {"name": "规划时长参考（秒，非成曲时长）"},
+      "quality_mode": {"name": "输出质量流程"},
+      "seed": {"name": "创作种子"},
+      "ai_workshop_model": {"name": "AI 工坊模型"},
+      "llm_max_tokens": {"name": "创作模型输出 Token 预算"},
+      "local_model": {"name": "本地 GGUF 主模型"},
+      "local_context_size": {"name": "本地上下文长度（Token）"},
+      "local_max_tokens": {"name": "本地输出 Token（含思考）"},
+      "local_think_mode": {"name": "本地思考模式"},
+      "local_reasoning_effort": {"name": "本地推理强度"},
+      "local_unload_policy": {"name": "本地模型卸载策略"},
+      "local_comfy_memory_policy": {"name": "ComfyUI 显存策略"},
+      "structure": {"name": "歌曲结构"},
+      "constraints": {"name": "硬性要求与排除项"},
+      "lyric_plan": {"name": "歌词规划"},
+      "custom_model": {"name": "自定义模型 ID"},
+      "openai_base_url": {"name": "OpenAI 兼容接口地址"}
+    },
     "outputs": {"0": {"name": "编曲计划 JSON"}, "1": {"name": "编曲摘要"}, "2": {"name": "编曲报告 JSON"}}
   },
   "Qwen4GGUFChatT8": {
@@ -473,5 +788,244 @@
         "name": "增强与检查报告 JSON"
       }
     }
+  },
+  "T8PerformanceDirectorConfig": {
+    "display_name": "T8 表演导演配置",
+    "inputs": {
+      "mode": {"name": "表演导演模式"}
+    },
+    "outputs": {"0": {"name": "表演导演配置"}}
+  },
+  "YuE2MusicPromptEnhancerT8": {
+    "display_name": "YuE2 音乐提示词与歌词创作（T8）",
+    "inputs": {
+      "music_idea": {"name": "音乐创意"},
+      "lyrics_mode": {"name": "歌词处理方式"},
+      "lyrics_language": {"name": "歌词语言"},
+      "lyrics": {"name": "原有歌词（保留或改词时填写）"},
+      "cot": {"name": "YuE2 谱面规划"},
+      "api_mode": {"name": "创作渠道"},
+      "quality_mode": {"name": "输出质量流程"},
+      "seed": {"name": "创作种子"},
+      "style_language": {"name": "风格描述语言"},
+      "structure": {"name": "歌曲结构"},
+      "genre": {"name": "音乐类型"},
+      "vocal": {"name": "人声"},
+      "instruments": {"name": "乐器"},
+      "bpm": {"name": "BPM（0=自动）"},
+      "meter": {"name": "拍号"},
+      "key_scale": {"name": "调性与调式"},
+      "constraints": {"name": "硬性要求与排除项"},
+      "target_duration_seconds": {"name": "目标时长（秒）"},
+      "creativity": {"name": "创作幅度"},
+      "edit_section": {"name": "修改段落"},
+      "edit_occurrence": {"name": "修改第几次出现"},
+      "edit_request": {"name": "修改要求"},
+      "abc": {"name": "已有 ABC 乐谱（选填）"},
+      "abc_action": {"name": "ABC 乐谱处理"},
+      "yue2_seed": {"name": "YuE2 音乐生成种子"},
+      "song_id": {"name": "歌曲导出标识"},
+      "cfg_scale": {"name": "YuE2 CFG（-1=官方默认，非创作幅度）"},
+      "ai_workshop_model": {"name": "AI 工坊模型"},
+      "custom_model": {"name": "自定义模型 ID"},
+      "openai_base_url": {"name": "OpenAI 兼容接口地址"},
+      "llm_max_tokens": {"name": "创作模型输出 Token 预算"},
+      "local_model": {"name": "本地 GGUF 主模型"},
+      "local_context_size": {"name": "本地上下文长度（Token）"},
+      "local_max_tokens": {"name": "本地输出 Token（含思考）"},
+      "local_think_mode": {"name": "本地思考模式"},
+      "local_reasoning_effort": {"name": "本地推理强度"},
+      "local_unload_policy": {"name": "本地模型卸载策略"},
+      "local_comfy_memory_policy": {"name": "ComfyUI 显存策略"},
+      "recovery_slot": {"name": "结果恢复位置（内部）"},
+      "recovery_action": {"name": "恢复操作（内部）"},
+      "abc_source": {"name": "未提供 ABC 乐谱时"},
+      "api_key": {"name": "API 密钥"},
+      "provider_config": {"name": "共享 LLM 渠道配置"},
+      "lyric_plan": {"name": "歌词规划"},
+      "arrangement_plan": {"name": "编曲规划"}
+    },
+    "outputs": {"0": {"name": "风格"}, "1": {"name": "歌词"}, "2": {"name": "ABC 乐谱"}, "3": {"name": "YuE2 请求 JSON"}, "4": {"name": "创作报告 JSON"}}
+  },
+  "T8CombatCameraConfig": {
+    "display_name": "T8 战斗运镜配置",
+    "inputs": {
+      "mode": {"name": "战斗运镜模式"},
+      "continuity": {"name": "镜头连续性"},
+      "impact": {"name": "冲击表现"}
+    },
+    "outputs": {"0": {"name": "战斗运镜配置"}}
+  },
+  "T8SpeechReference": {
+    "display_name": "T8 语音参考（默认关闭）",
+    "inputs": {
+      "mode": {"name": "语音参考模式"},
+      "source_mode": {"name": "参考来源（选一种）"},
+      "purpose": {"name": "用途"},
+      "provided_text": {"name": "转录文本或字幕"},
+      "provided_format": {"name": "转录文本格式"},
+      "speaker_map_json": {"name": "说话人映射 JSON"},
+      "partial_policy": {"name": "部分结果处理"},
+      "failure_policy": {"name": "失败处理"},
+      "start_s": {"name": "时窗起点（秒）"},
+      "duration_s": {"name": "时窗长度（秒，0=已知剩余全段）"},
+      "language": {"name": "识别语言"},
+      "context": {"name": "转录上下文"},
+      "audio_track": {"name": "音轨"},
+      "channel": {"name": "声道"},
+      "offset_ms": {"name": "时间偏移（毫秒）"},
+      "timeout_s": {"name": "超时（秒）"},
+      "audio": {"name": "音频"},
+      "video": {"name": "视频"},
+      "provider_config": {"name": "Strata 独立服务配置（可选）"}
+    },
+    "outputs": {"0": {"name": "语音参考"}, "1": {"name": "语音文本"}, "2": {"name": "带时间的转录 JSON"}, "3": {"name": "SRT 字幕"}}
+  },
+  "MOSSImagePromptEnhancerT8": {
+    "display_name": "MOSS 图像提示词增强器（T8）",
+    "inputs": {
+      "prompt": {"name": "画面描述"},
+      "operation": {"name": "运行方式"},
+      "output_format": {"name": "输出格式"},
+      "width": {"name": "宽度"},
+      "height": {"name": "高度"},
+      "output_language": {"name": "描述语言"},
+      "api_mode": {"name": "创作渠道"},
+      "reference_images": {"name": "参考图片"},
+      "api_key": {"name": "API 密钥"},
+      "provider_config": {"name": "共享 LLM 渠道配置"},
+      "locked_text": {"name": "原样保留的文字"},
+      "max_output_chars": {"name": "最大描述字数（0=自动）"},
+      "max_corrections": {"name": "最多纠正次数（0=关闭）"},
+      "llm_max_tokens": {"name": "创作模型输出 Token 预算"},
+      "draft_json": {"name": "可编辑草稿 JSON"},
+      "ai_workshop_model": {"name": "AI 工坊模型"},
+      "custom_model": {"name": "自定义模型 ID"},
+      "openai_base_url": {"name": "OpenAI 兼容接口地址"},
+      "seed": {"name": "创作种子"},
+      "local_model": {"name": "本地 GGUF 主模型"},
+      "local_mmproj": {"name": "本地视觉投影器"},
+      "local_context_size": {"name": "本地上下文长度（Token）"},
+      "local_max_tokens": {"name": "本地输出 Token（含思考）"},
+      "local_think_mode": {"name": "本地思考模式"},
+      "local_reasoning_effort": {"name": "本地推理强度"},
+      "local_unload_policy": {"name": "本地模型卸载策略"},
+      "local_comfy_memory_policy": {"name": "ComfyUI 显存策略"},
+      "recovery_slot": {"name": "结果恢复位置（内部）"},
+      "recovery_action": {"name": "恢复操作（内部）"},
+      "authoring_profile": {"name": "创作强化模式"}
+    },
+    "outputs": {"0": {"name": "正向提示词"}, "1": {"name": "宽度"}, "2": {"name": "高度"}, "3": {"name": "实际格式"}, "4": {"name": "可编辑草稿 JSON"}, "5": {"name": "诊断报告 JSON"}}
+  },
+  "T8StoryboardDirectorConfig": {
+    "display_name": "T8 分镜强化配置（实验）",
+    "inputs": {
+      "mode": {"name": "分镜强化模式"}
+    },
+    "outputs": {"0": {"name": "分镜强化配置"}}
+  },
+  "T8H3VisualMarkerConfig": {
+    "display_name": "T8 H3 空间标记增强（实验）",
+    "inputs": {
+      "mode": {"name": "空间标记模式"},
+      "picture_selector": {"name": "参考图编号（0=自动匹配唯一项）"},
+      "marker_plan": {"name": "标记方案"}
+    },
+    "outputs": {"0": {"name": "空间标记配置"}}
+  },
+  "T8H3SpatialMarkerCanvas": {
+    "display_name": "T8 H3 手动空间画框",
+    "inputs": {
+      "image": {"name": "源图"},
+      "mode": {"name": "画框模式"},
+      "markers_json": {"name": "标记 JSON"},
+      "line_width": {"name": "线宽"},
+      "expected_source_sha256": {"name": "预期源图 SHA-256"}
+    },
+    "outputs": {"0": {"name": "标记图"}, "1": {"name": "标记方案"}, "2": {"name": "源图"}, "3": {"name": "标记 JSON"}, "4": {"name": "诊断报告 JSON"}}
+  },
+  "MOSSAuthoringDirectorT8": {
+    "display_name": "MOSS 整册创作导演（T8）",
+    "inputs": {
+      "brief": {"name": "创作说明"},
+      "profile": {"name": "创作模式"},
+      "width": {"name": "宽度"},
+      "height": {"name": "高度"},
+      "max_output_chars": {"name": "最大描述字数（0=自动）"},
+      "max_corrections": {"name": "最多纠正次数（0=关闭）"},
+      "page_count": {"name": "漫画页数（0=自动，Fisher 忽略）"},
+      "reference_mode": {"name": "Fisher 参考方式（漫画忽略）"},
+      "descriptive_language": {"name": "描述语言"},
+      "provider_config": {"name": "共享 LLM 配置（生成时必接）"},
+      "reference_images": {"name": "参考图片"},
+      "locked_text": {"name": "原样保留的文字"},
+      "continuity_context": {"name": "连续性说明"},
+      "layout_context_json": {"name": "整册修订上下文 JSON"},
+      "preserve_layout": {"name": "保留上下文布局"},
+      "llm_max_tokens": {"name": "创作模型输出 Token 预算"},
+      "seed": {"name": "创作种子"},
+      "recovery_slot": {"name": "结果恢复位置（内部）"},
+      "recovery_action": {"name": "恢复操作（内部）"}
+    },
+    "outputs": {"0": {"name": "完整集合 JSON"}, "1": {"name": "单元数量"}, "2": {"name": "诊断报告 JSON"}, "3": {"name": "逐页英中阅读稿"}}
+  },
+  "MOSSAuthoringPageT8": {
+    "display_name": "MOSS 逐页提示词（T8）",
+    "inputs": {
+      "bundle_json": {"name": "完整集合 JSON"},
+      "page_index": {"name": "页码（从 1 开始）"},
+      "language": {"name": "描述语言"}
+    },
+    "outputs": {"0": {"name": "正向提示词"}, "1": {"name": "宽度"}, "2": {"name": "高度"}, "3": {"name": "实际格式"}, "4": {"name": "原生可编辑草稿 JSON"}, "5": {"name": "选择报告 JSON"}, "6": {"name": "漫画源 JSON"}, "7": {"name": "英中阅读稿"}, "8": {"name": "单元 ID"}}
+  },
+  "T8ColorStyleConfig": {
+    "display_name": "T8 色彩风格配置",
+    "inputs": {
+      "mode": {"name": "色彩风格模式"},
+      "palette": {"name": "色彩方案"},
+      "scope": {"name": "作用范围"}
+    },
+    "outputs": {"0": {"name": "色彩风格配置"}}
+  },
+  "T8CreatorStyleConfig": {
+    "display_name": "T8 导演风格配置",
+    "inputs": {
+      "mode": {"name": "导演风格模式"},
+      "creator": {"name": "导演 / 创作者"}
+    },
+    "outputs": {"0": {"name": "导演风格配置"}}
+  },
+  "MiniMaxH3ImagePromptEnhancerT8": {
+    "display_name": "MiniMax H3 图像提示词增强器（T8）",
+    "inputs": {
+      "prompt": {"name": "图像创意或编辑指令"},
+      "task_type": {"name": "任务类型"},
+      "aspect_ratio": {"name": "画幅比例"},
+      "target_words": {"name": "目标英文词数（0=官方自动）"},
+      "api_mode": {"name": "创作渠道"},
+      "reference_images": {"name": "参考图片"},
+      "api_key": {"name": "API 密钥"},
+      "provider_config": {"name": "共享 LLM 渠道配置"},
+      "locked_text": {"name": "原样保留的文字"},
+      "max_corrections": {"name": "最多纠正次数（0=关闭）"},
+      "llm_max_tokens": {"name": "创作模型输出 Token 预算"},
+      "ai_workshop_model": {"name": "AI 工坊模型"},
+      "custom_model": {"name": "自定义模型 ID"},
+      "openai_base_url": {"name": "OpenAI 兼容接口地址"},
+      "seed": {"name": "创作种子"},
+      "local_model": {"name": "本地 GGUF 主模型"},
+      "local_mmproj": {"name": "本地视觉投影器"},
+      "local_context_size": {"name": "本地上下文长度（Token）"},
+      "local_max_tokens": {"name": "本地输出 Token（含思考）"},
+      "local_think_mode": {"name": "本地思考模式"},
+      "local_reasoning_effort": {"name": "本地推理强度"},
+      "local_unload_policy": {"name": "本地模型卸载策略"},
+      "local_comfy_memory_policy": {"name": "ComfyUI 显存策略"},
+      "recovery_slot": {"name": "结果恢复位置（内部）"},
+      "recovery_action": {"name": "恢复操作（内部）"},
+      "width": {"name": "宽度"},
+      "height": {"name": "高度"}
+    },
+    "outputs": {"0": {"name": "扩写正文"}, "1": {"name": "画幅比例"}, "2": {"name": "官方结构 JSON"}, "3": {"name": "诊断报告 JSON"}}
   }
 }

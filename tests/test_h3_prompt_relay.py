@@ -372,10 +372,17 @@ class DownstreamParserContractTests(unittest.TestCase):
         constants = {
             "_RANGE_RE", "MATH_PROFILES", "TIMING_MODES", "PROMPT_RELAY_PLAN_TYPE", "PROMPT_RELAY_PLAN_SCHEMA",
         }
-        body = []
-        for node in ast.parse(core.read_text(encoding="utf-8-sig"), filename=str(core)).body:
-            if isinstance(node, ast.FunctionDef) and node.name == "align_frame_count":
-                body.append(node)
+        # Older execution nodes define the helper in core.py; newer ones
+        # re-export it from frame_grid. Do not import the GPU-dependent core.
+        definitions = ast.parse(core.read_text(encoding="utf-8-sig"), filename=str(core)).body
+        if any(isinstance(node, ast.ImportFrom) and node.level == 1 and node.module == "frame_grid"
+               and any(alias.name == "align_frame_count" for alias in node.names) for node in definitions):
+            grid = core.with_name("frame_grid.py")
+            definitions = ast.parse(grid.read_text(encoding="utf-8-sig"), filename=str(grid)).body
+        body = [node for node in definitions
+                if isinstance(node, ast.FunctionDef) and node.name == "align_frame_count"]
+        if len(body) != 1:
+            raise AssertionError("Expected one downstream align_frame_count implementation.")
         for node in ast.parse(source.read_text(encoding="utf-8-sig"), filename=str(source)).body:
             if isinstance(node, ast.FunctionDef) and node.name in functions:
                 body.append(node)

@@ -118,7 +118,12 @@ export function strataValues(node, overrides = {}) {
         [name, Object.hasOwn(overrides, name) ? overrides[name] : node.widgets?.find(widget => widget.name === name)?.value ?? fallback]));
 }
 
-export async function probeStrata(node, overrides = {}, fetchFn = (...args) => globalThis.fetch(...args)) {
+async function fetchStrataStatus(path, options) {
+    const { api } = await import("../../scripts/api.js");
+    return api.fetchApi(path, options);
+}
+
+export async function probeStrata(node, overrides = {}, fetchFn = fetchStrataStatus) {
     const values = strataValues(node, overrides);
     const snapshot = JSON.stringify([node.widgets?.find(widget => widget.name === "provider")?.value, values]);
     const generation = (node.t8StrataProbeGeneration || 0) + 1;

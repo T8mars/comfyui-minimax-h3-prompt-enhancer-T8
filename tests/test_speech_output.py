@@ -32,6 +32,14 @@ def native(words=WORDS, *, description="演示者站在中性背景前，镜头�
     return f"integrated_multimodal_description: [Shot 1] {description} {voices}\n\noverall_soundscape: 安静的室内环境音与轻微道具移动声。\n\nnon_diegetic_music: N/A"
 
 
+def _comfy_interrupt_type():
+    # Import the real cancellation type, but not xformers' CUDA capability
+    # probe. ComfyUI imports it even in CPU mode on some installations.
+    with patch.object(comfy.cli_args.args, "disable_xformers", True, create=True):
+        from comfy.model_management import InterruptProcessingException
+    return InterruptProcessingException
+
+
 class SpeechOutputTests(unittest.TestCase):
     def finish(self, draft, ref, complete=None, **options):
         self.complete = complete or Mock(side_effect=AssertionError("No correction expected"))
@@ -403,8 +411,7 @@ class SpeechOutputTests(unittest.TestCase):
                 self.assertEqual(complete.call_count, 1)
 
     def test_cross_review_implicit_cancellation_context_is_not_hidden(self):
-        from comfy.model_management import InterruptProcessingException
-        for cancellation in (InterruptedError, InterruptProcessingException):
+        for cancellation in (InterruptedError, _comfy_interrupt_type()):
             for attribute in ("__cause__", "__context__"):
                 with self.subTest(cancellation=cancellation.__name__, attribute=attribute):
                     cancelled = cancellation("cancelled task")
@@ -615,8 +622,7 @@ class SpeechOutputTests(unittest.TestCase):
                 self.assertEqual(complete.call_count, 1)
 
     def test_second_review_cancellation_in_secondary_exception_branch_is_not_hidden(self):
-        from comfy.model_management import InterruptProcessingException
-        for cancellation in (InterruptedError, InterruptProcessingException):
+        for cancellation in (InterruptedError, _comfy_interrupt_type()):
             with self.subTest(cancellation=cancellation.__name__):
                 cancelled = cancellation('cancelled task')
                 provider = RuntimeError('private provider body')

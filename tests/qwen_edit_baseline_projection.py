@@ -6,6 +6,12 @@ def allow_qwen_image_edit_mode_fix(source):
         source = source.decode("utf-8")
     source = source.replace("\r\n", "\n")
     replacements = (
+        ("def _validate_mode(prompt: str, input_mode: str,",
+         "def _validate_mode(prompt: str, input_mode: str | None,"),
+        ("    if input_mode not in INPUT_MODES:",
+         "    # ComfyUI also validates linked COMBO values as None. Defer only\n"
+         "    # mode-specific checks; execute() validates the resolved string and media.\n"
+         "    if input_mode is not None and input_mode not in INPUT_MODES:"),
         ('"Classic is workflow-compatible; the optional T8 edit rules change only requested content. "',
          '"Image edit prioritizes the requested changes and preserves the rest of the reference. "'),
         ('tooltip="默认经典兼容，旧工作流不变。编辑专用只改指定部分，多图说明来源，中文需求默认中文；仅图像编辑生效。"',

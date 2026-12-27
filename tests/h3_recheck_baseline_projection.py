@@ -6,7 +6,8 @@ AST comparisons as before. No extra Git ref, checkout or runtime dependency.
 from hashlib import sha256
 
 
-_REVIEWED = "d5d2c97736a42631a3069ade44af1fb51cc03d74bc047e45f23285df02f11b8e"
+# The two language-only call sites and their closure are already reversed below.
+_REVIEWED = "2c9d19405cf68bba1ad695ea19973988933ef79aab66a69d6c925fb1ac2b0f0a"
 _PREVIOUS = "7999ea78c52390018f7aed51dd17c54412f31f610740e573a39835b868c6e4c2"
 
 # (first reviewed line, number of reviewed lines, exact original text).

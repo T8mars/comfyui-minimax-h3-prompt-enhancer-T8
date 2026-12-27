@@ -525,7 +525,10 @@ async function previewHarness() {
     const api = ui.api = {fetchApi:async () => ({ok:true,json:async () => ({queue_running:[],queue_pending:[]})})};
     ui.LiteGraph = { createNode: type => type === "T8ShowText" ? text(22) : null };
     ui.window = buttons.window = { alert: message => notices.push(message) };
-    buttons.fetch = async () => ({ ok:true, json: async () => ({recoverable:true, state:"completed"}) });
+    buttons.api = { fetchApi: async path => {
+        assert.match(path, /^\/t8-prompt-enhancer\/completion-recovery\/MiniMaxH3PromptEnhancerT8\/[^/]+$/);
+        return { ok:true, json: async () => ({recoverable:true, state:"completed"}) };
+    } };
     node.connect = (i, sink) => targets[i].push(sink);
     node.getOutputNodes = slot => targets[slot];
     app.queuePrompt = async (pos, count, ids) => {

@@ -96,9 +96,9 @@ def _complete_json_content(text: str) -> bool:
 _H3_HEADER = re.compile(r"(?im)^[ \t\ufeff]*(?:integrated_multimodal_description|subject_definitions|detailed_description)\s*:")
 
 
-def _clean_native_h3(text: str) -> str:
-    # The native H3 prompt is not JSON. Its dialogue and displayed lettering
-    # must survive paired or open tag literals before node-level processing.
+def _clean_quoted_text(text: str, *, prefilled: bool = False) -> str:
+    # Dialogue and displayed lettering can contain literal tag names.
+    # Use the mask only for finding offsets, never for the returned text.
     if __package__:
         from .h3_native_output import mask_response_literals
     else:
@@ -106,7 +106,14 @@ def _clean_native_h3(text: str) -> str:
     masked = mask_response_literals(text)
     chunks = []
     pos = 0
-    for match in _THINK_BLOCK_PATTERN.finditer(masked):
+    if prefilled:
+        # Some local templates put the first opening tag in the prompt.
+        # Only a closing tag BEFORE any real opening tag can end that prefix.
+        closing = re.search(r"</think\s*>", masked, re.I)
+        opening = _UNCLOSED_THINK_PATTERN.search(masked)
+        if closing and (not opening or closing.start() < opening.start()):
+            pos = closing.end()
+    for match in _THINK_BLOCK_PATTERN.finditer(masked, pos):
         chunks.append(text[pos:match.start()])
         pos = match.end()
     unclosed = _UNCLOSED_THINK_PATTERN.search(masked, pos)
@@ -114,7 +121,7 @@ def _clean_native_h3(text: str) -> str:
     return "".join(chunks).strip() if pos or unclosed else text
 
 
-def strip_inline_reasoning(content: str) -> str:
+def strip_inline_reasoning(content: str, *, local_text: bool = False) -> str:
     """Remove reasoning traces embedded in OpenAI-compatible message content.
 
     Some reasoning providers do not use ``reasoning_content`` and instead put
@@ -142,13 +149,17 @@ def strip_inline_reasoning(content: str) -> str:
     end = re.search(r"</think\s*>", leading, re.I)
     if end:
         tail = leading[end.end():].strip().lstrip("\ufeff").strip()
-        if tail.startswith(("{", "```")) and _complete_json_content(tail):
+        if tail.startswith(("{", "[", "```")) and _complete_json_content(tail):
             return tail
     if _H3_HEADER.search(leading):
-        answer = _clean_native_h3(leading)
+        answer = _clean_quoted_text(leading)
         if leading == text.lstrip() and answer == leading:
             return text
         return answer.strip()
+    if local_text:
+        # Native H3 above validates an orphan closing tag against its full
+        # field set. Free-text local answers do not have that parser.
+        return _clean_quoted_text(leading, prefilled=True)
     cleaned = _THINK_BLOCK_PATTERN.sub("", text)
     cleaned = _LEADING_THINK_END_PATTERN.sub("", cleaned)
     unclosed = _UNCLOSED_THINK_PATTERN.search(cleaned)
@@ -248,6 +259,29 @@ def _choice_failed(choice: dict, *, require_complete: bool = False) -> bool:
         ):
             return True
     return False
+
+
+def local_chat_response(result: Any) -> tuple[dict, dict]:
+    """Apply the same choice/error rules to llama-server and the Python wheel."""
+    if not isinstance(result, dict) or _provider_error(result):
+        raise ValueError("Local GGUF reported an unsuccessful completion.")
+    choices = result.get("choices")
+    choice = _primary_choice(choices) if isinstance(choices, list) else None
+    if choice is None or not isinstance(choice.get("message"), dict):
+        raise ValueError("Local GGUF response is missing the primary choice message.")
+    if _choice_failed(choice):
+        raise ValueError("Local GGUF returned an error instead of a final answer.")
+    usage = result.get("usage")
+    return choice["message"], {
+        **(usage if isinstance(usage, dict) else {}),
+        "finish_reason": _finish_reason(choice) or None,
+    }
+
+
+def finalize_local_content(content: Any, *, think_mode: bool) -> str:
+    """Read only text parts; explicit thinking mode keeps its existing contract."""
+    text = _text_content(content).strip()
+    return text if think_mode else strip_inline_reasoning(text, local_text=True).strip()
 
 
 def _stream_events(response: Any):

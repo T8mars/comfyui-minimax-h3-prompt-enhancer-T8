@@ -241,6 +241,22 @@ class EditExecutionTests(unittest.TestCase):
         self.assertEqual(output[1], "19:29")
         self.assertEqual(json.loads(output[3])["image_count"], 10)
 
+    def test_linked_input_mode_defers_only_mode_checks(self):
+        node = qwen.QwenImage21PromptEnhancer
+        with patch.object(qwen, "_request_completion", side_effect=AssertionError("must not charge")):
+            for images in (None, {"reference_image_0": None}):
+                self.assertTrue(node.validate_inputs(prompt=None, input_mode=None, reference_images=images))
+            for fields in ({"prompt": ""}, {"wh_ratio": "unsupported"}, {"max_output_chars": -1}):
+                with self.subTest(fields=fields), self.assertRaises(qwen.QwenImage21PromptEnhancerError):
+                    node.validate_inputs(**{"prompt": "test", "input_mode": None, **fields})
+            with self.assertRaisesRegex(qwen.QwenImage21PromptEnhancerError, "Unsupported input_mode"):
+                node.validate_inputs(prompt="test", input_mode="typo")
+            with self.assertRaisesRegex(qwen.QwenImage21PromptEnhancerError, "requires"):
+                node.execute(prompt="test", input_mode=qwen.INPUT_MODE_EDIT, reference_images=None)
+            with self.assertRaisesRegex(qwen.QwenImage21PromptEnhancerError, "must not have"):
+                node.execute(prompt="test", input_mode=qwen.INPUT_MODE_TEXT,
+                             reference_images={"reference_image_0": np.zeros((1, 2, 2, 3))})
+
     def test_linked_validation_and_blank_runtime_fail_before_paid_request(self):
         self.assertTrue(qwen.QwenImage21PromptEnhancer.validate_inputs(prompt=None, input_mode=qwen.INPUT_MODE_EDIT,
             reference_images={"reference_image_0": None}, rewrite_profile=edit.EDIT_PROFILE))

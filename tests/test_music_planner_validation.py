@@ -21,6 +21,30 @@ planners = sys.modules[f"{SPEC.name}.music_planners"]
 
 
 class LinkedBriefValidationTests(unittest.TestCase):
+    def test_arrangement_delivery_has_consistent_plan_summary_and_report(self):
+        # Exercise the successful node path; only the upstream writing call is replaced.
+        description = "Warm piano, then cello; quiet ending."
+        with patch.object(planners.yue2, "YuE2Runner") as runner:
+            runtime = runner.return_value
+            runtime.complete.return_value = {"arrangement": description}
+            runtime.stages = ["arrangement_planner"]
+            output = planners.T8ArrangementPlanner.execute(
+                music_idea="Train after rain", target_duration_seconds=40, bpm=96, meter="4/4"
+            )
+            runtime.complete.assert_called_once()
+            args = runtime.complete.call_args.args
+            self.assertEqual(args[0], "arrangement_planner")
+            self.assertEqual(args[2]["music_idea"], "Train after rain")
+        plan, summary, report = output.result
+        plan, report = json.loads(plan), json.loads(report)
+        self.assertEqual((plan["target_duration_seconds"], plan["bpm"]), (40, 96))
+        self.assertEqual((summary, plan["summary"]), (description, description))
+        self.assertEqual(plan["plan_id"], report["plan_id"])
+        self.assertEqual(report["stages"], ["arrangement_planner"])
+        self.assertEqual(report["status"], "success")
+        self.assertFalse(report["abc_generated"])
+        self.assertFalse(report["audio_verified"])
+
     def test_linked_string_placeholder_is_deferred_for_both_planners(self):
         for node in (planners.T8LyricWriter, planners.T8ArrangementPlanner):
             with self.subTest(node=node.__name__):

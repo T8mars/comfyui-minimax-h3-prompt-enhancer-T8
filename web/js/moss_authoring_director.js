@@ -44,6 +44,7 @@ function dialog(node, text, title) {
 function install(node) {
     if (node.t8AuthoringInstalled || !node.addWidget) return;
     node.t8AuthoringInstalled = true;
+    node.t8AuthoringRoot = () => app.rootGraph || app.graph;
     node.t8AuthoringRemoved = false;
     node.t8AuthoringEpoch ||= 0;
     const action = (name, callback) => {

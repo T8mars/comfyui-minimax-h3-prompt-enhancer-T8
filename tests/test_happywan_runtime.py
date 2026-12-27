@@ -68,6 +68,101 @@ class HappyWanIntegrationTests(unittest.TestCase):
         with self.assertRaisesRegex(contract.ContractError,"missing_shot_binding"):
             contract.build_outputs(t,json.dumps({"segments":[entry]}))
 
+    def test_local_dance_six_phrases_one_provider_and_one_continuous_timeline(self):
+        values=dict(prompt="女人跳KPOP，45秒视频，60个镜头。",shot_count=60,duration_seconds=45,
+                    prompt_count=1,total_chars=3500,api_mode=runtime.LOCAL_QWEN_API_MODE,local_model="test.gguf")
+        task=contract.prepare_task(values,{}, {}, {})
+        phrases=list(task["dance_phrases"])
+        responses=[]
+        for index,name in enumerate(phrases):
+            shots=[dict(camera="中景",action=f"舞者第{10*index+i+1}拍向外落地。") for i in range(10)]
+            row={"shots":{name:shots}}
+            if index==0:
+                row.update(summary="独舞。",binding="",setting="灰色练习室，鼓点清晰。")
+            if index==5:
+                row["handoff"]="末拍定格。"
+            responses.append(json.dumps({"segments":[row]},ensure_ascii=False))
+        with patch.object(runtime,"LocalQwenProvider") as factory:
+            complete=factory.return_value.__enter__.return_value.complete
+            complete.side_effect=responses
+            result=self.use(**values).result
+            factory.assert_called_once()
+            factory.return_value.__exit__.assert_called_once()
+        self.assertEqual(complete.call_count,6)
+        for i,call in enumerate(complete.call_args_list):
+            self.assertIn(f"ONLY {phrases[i]}",call.args[0][0]["content"])
+            self.assertIn("全片总字数包含六个乐句和时间码",call.args[0][1]["content"])
+            self.assertEqual("FINAL phrase" in call.args[0][1]["content"], i==5)
+            if i:
+                self.assertIn("灰色练习室",call.args[0][1]["content"])
+                self.assertIn(f"第{i*10}拍",call.args[0][1]["content"])
+            schema=call.kwargs["response_format"]["schema"]
+            fields=schema["properties"]["segments"]["items"]["properties"]
+            self.assertEqual(list(fields["shots"]["properties"]),[phrases[i]])
+            self.assertEqual(fields["shots"]["properties"][phrases[i]]["minItems"],10)
+        lines=[line for line in result[0].splitlines() if line.startswith("镜头")]
+        self.assertEqual(len(lines),60)
+        self.assertIn("00:00.0",lines[0])
+        self.assertIn("第1拍",lines[0])
+        self.assertIn("00:45.0",lines[-1])
+        self.assertIn("第60拍",lines[-1])
+        self.assertEqual(len(json.loads(result[3])["segments"]),1)
+        self.assertEqual(json.loads(result[4])["generation_calls"],6)
+        with patch.object(runtime,"LocalQwenProvider") as factory:
+            complete=factory.return_value.__enter__.return_value.complete
+            complete.side_effect=[responses[0], responses[0]]
+            with self.assertRaisesRegex(contract.ContractError,"invalid_local_dance_phrase"):
+                self.use(**values)
+            self.assertEqual(complete.call_count,2)
+            factory.return_value.__exit__.assert_called_once()
+
+    def test_local_dance_character_hint_accounts_for_elapsed_text_and_timecodes(self):
+        task=contract.prepare_task(dict(prompt="KPOP dance",shot_count=60,total_chars=3500,duration_seconds=45),{},{},{})
+        segment=dict(summary="独舞",binding="",setting="白色舞台",shots={"start":[dict(camera="中景",action="落地") for _ in range(10)]})
+        short=runtime._phrase_length_hint(task,segment,10)
+        self.assertIn("合计约 41",short)
+        segment["shots"]["start"][0]["action"] = "步"*400
+        self.assertIn("合计约 33",runtime._phrase_length_hint(task,segment,10))
+        task["part_char_targets"]=[0]
+        self.assertEqual(runtime._phrase_length_hint(task,segment,10),"")
+
+    def test_local_dance_keeps_media_and_rejects_unsafe_or_duplicate_phrases(self):
+        from unittest.mock import Mock
+        task=contract.prepare_task({"prompt":"KPOP dance","shot_count":31,"duration_seconds":45,
+                                    "task_type":"reference","postproduction":True},
+                                   {"image1":np.zeros((1,256,256,3))},{},{})
+        names=list(task["dance_phrases"])
+        media={"type":"image_url","image_url":{"url":"fixture-only"}}
+        messages=[{"role":"system","content":"rules"},
+                  {"role":"user","content":[{"type":"text","text":"dance"},media]}]
+        def run(provider):
+            return runtime._local_dance(provider,messages,task,{},dict(seed=17),lambda k:k)
+        def response(i,name):
+            shots=[dict(camera="中景",action="迈步向左落地。")]*task["dance_phrases"][name]
+            row={"shots":{name:shots}}
+            obj={"segments":[row]}
+            if i==0:
+                row.update(summary="独舞",binding="@Image1 参考人物",setting="练习室")
+            if i==5:
+                row["handoff"]=""
+                obj["postproduction"]={k:"测试" for k in ["joins","audio_continuity","cover_16_9","cover_4_3"]}
+            return json.dumps(obj,ensure_ascii=False)
+        replies=[response(i,name) for i,name in enumerate(names)]
+        provider=Mock()
+        provider.complete.side_effect=replies
+        raw=run(provider)
+        self.assertIn("postproduction",json.loads(raw))
+        with self.assertRaisesRegex(contract.ContractError,"invalid_or_duplicate_shot"):
+            contract.build_outputs(task,raw)
+        for call in provider.complete.call_args_list:
+            self.assertIs(call.args[0][1]["content"][1],media)
+        self.assertEqual(messages[1]["content"][0]["text"],"dance")
+        provider=Mock()
+        provider.complete.return_value=replies[0].replace("练习室","Bearer "+"x"*24)
+        with self.assertRaisesRegex(contract.ContractError,"credential"):
+            run(provider)
+        provider.complete.assert_called_once()
+
     def test_transport_roles_and_recovery(self):
         node=self.use(system_prompt="保持简体中文",recovery_slot="happywan:unit:scope-A")
         self.assertEqual(len(node.result),5)

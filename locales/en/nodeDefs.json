@@ -11,9 +11,58 @@
       "creative_preset": {"name": "Official MiniMax creative preset"},
       "case_template": {"name": "Unofficial template (case / community Skill)"},
       "api_mode": {"name": "API mode"},
-      "api_key": {"name": "API Key"}
+      "api_key": {"name": "API Key"},
+      "description_word_target": {"name": "Target length (0 = auto)"},
+      "prompt_mode": {"name": "Prompt mode"},
+      "official_skill_profile": {"name": "Core writing Skill"},
+      "ai_workshop_model": {"name": "AI Workshop model"},
+      "first_frame": {"name": "First frame"},
+      "last_frame": {"name": "Last frame"},
+      "reference_images": {"name": "Reference images"},
+      "reference_videos": {"name": "Reference videos"},
+      "reference_context": {"name": "Reference notes"},
+      "constraints": {"name": "Constraints and exclusions"},
+      "reference_template": {"name": "Reference template"},
+      "custom_model": {"name": "Custom model ID"},
+      "openai_base_url": {"name": "OpenAI-compatible base URL"},
+      "openai_video_urls": {"name": "Video URLs for compatible API"},
+      "seed": {"name": "Writing seed"},
+      "local_model": {"name": "Local GGUF model"},
+      "local_mmproj": {"name": "Vision projector"},
+      "local_context_size": {"name": "Local context tokens"},
+      "local_max_tokens": {"name": "Local output tokens (including thinking)"},
+      "local_think_mode": {"name": "Local thinking"},
+      "local_reasoning_effort": {"name": "Local reasoning effort"},
+      "local_video_sample_fps": {"name": "Video sampling FPS"},
+      "local_unload_policy": {"name": "Local model unload policy"},
+      "local_comfy_memory_policy": {"name": "ComfyUI memory policy"},
+      "recovery_slot": {"name": "Recovery slot (internal)"},
+      "recovery_action": {"name": "Recovery action (internal)"},
+      "performance_director_config": {"name": "Performance direction"},
+      "provider_config": {"name": "Shared LLM provider"},
+      "character_performance_bible": {"name": "Character performance bible"},
+      "relay_mode": {"name": "Output mode"},
+      "relay_event_count": {"name": "Relay events (0 = auto, not shots)"},
+      "relay_duration_seconds": {"name": "Relay duration (s; 0 = use target)"},
+      "relay_time_ranges": {"name": "Relay time ranges (optional)"},
+      "director_skill": {"name": "Directional Skill (unofficial)"},
+      "quality_mode": {"name": "Quality checks"},
+      "creation_mode": {"name": "Action choreography"},
+      "combat_camera_config": {"name": "Combat camera config"},
+      "speech_reference": {"name": "Speech / subtitle reference"},
+      "storyboard_director_config": {"name": "Storyboard direction (experimental)"},
+      "visual_marker_config": {"name": "Visual markers (experimental)"},
+      "color_style_config": {"name": "Color style"},
+      "creator_style_config": {"name": "Creator style"}
     },
-    "outputs": {"0": {"name": "Enhanced prompt"}}
+    "outputs": {
+      "0": {"name": "Enhanced prompt"},
+      "1": {"name": "Global prompt"},
+      "2": {"name": "Local prompts"},
+      "3": {"name": "Time ranges"},
+      "4": {"name": "Relay length"},
+      "5": {"name": "Relay report"}
+    }
   },
   "Seedance20PromptEnhancerT8": {
     "display_name": "Seedance 2.0 Prompt Enhancer (Cloud / Local GGUF)",
@@ -25,7 +74,50 @@
       "rewrite_mode": {"name": "Rewrite mode"},
       "case_template": {"name": "Unofficial template (case / community Skill)"},
       "api_mode": {"name": "LLM API mode"},
-      "api_key": {"name": "Prompt-enhancement LLM API Key"}
+      "api_key": {"name": "Prompt-enhancement LLM API Key"},
+      "complexity_mode": {"name": "Complexity"},
+      "output_detail": {"name": "Level of detail"},
+      "output_language": {"name": "Output language"},
+      "prompt_mode": {"name": "Prompt mode"},
+      "reference_syntax": {"name": "Media reference format"},
+      "subtitle_policy": {"name": "Subtitle policy"},
+      "stability_constraints": {"name": "Stability constraints"},
+      "ai_workshop_model": {"name": "AI Workshop model"},
+      "first_frame": {"name": "First frame"},
+      "last_frame": {"name": "Last frame"},
+      "reference_images": {"name": "Reference images"},
+      "reference_videos": {"name": "Reference videos"},
+      "custom_length_target": {"name": "Custom length (0 = auto)"},
+      "reference_roles": {"name": "Reference roles"},
+      "reference_context": {"name": "Reference notes"},
+      "constraints": {"name": "Constraints and exclusions"},
+      "reference_template": {"name": "Reference template"},
+      "custom_model": {"name": "Custom model ID"},
+      "openai_base_url": {"name": "OpenAI-compatible base URL"},
+      "openai_video_urls": {"name": "Video URLs for compatible API"},
+      "seed": {"name": "Writing seed"},
+      "local_model": {"name": "Local GGUF model"},
+      "local_mmproj": {"name": "Vision projector"},
+      "local_context_size": {"name": "Local context tokens"},
+      "local_max_tokens": {"name": "Local output tokens (including thinking)"},
+      "local_think_mode": {"name": "Local thinking"},
+      "local_reasoning_effort": {"name": "Local reasoning effort"},
+      "local_video_sample_fps": {"name": "Video sampling FPS"},
+      "local_unload_policy": {"name": "Local model unload policy"},
+      "local_comfy_memory_policy": {"name": "ComfyUI memory policy"},
+      "recovery_slot": {"name": "Recovery slot (internal)"},
+      "recovery_action": {"name": "Recovery action (internal)"},
+      "performance_director_config": {"name": "Performance direction"},
+      "provider_config": {"name": "Shared LLM provider"},
+      "character_performance_bible": {"name": "Character performance bible"},
+      "director_skill": {"name": "Directional Skill (unofficial)"},
+      "quality_mode": {"name": "Quality checks"},
+      "creation_mode": {"name": "Action choreography"},
+      "combat_camera_config": {"name": "Combat camera config"},
+      "speech_reference": {"name": "Speech / subtitle reference"},
+      "storyboard_director_config": {"name": "Storyboard direction (experimental)"},
+      "color_style_config": {"name": "Color style"},
+      "creator_style_config": {"name": "Creator style"}
     },
     "outputs": {"0": {"name": "Enhanced prompt"}}
   },
@@ -38,7 +130,42 @@
       "lyrics_language": {"name": "Lyrics language"},
       "quality_mode": {"name": "Quality mode"},
       "api_mode": {"name": "LLM API mode"},
-      "api_key": {"name": "LLM API Key"}
+      "api_key": {"name": "LLM API Key"},
+      "target_duration_seconds": {"name": "Target duration (s; 0 = auto)"},
+      "rewrite_mode": {"name": "Rewrite strength"},
+      "structure_preset": {"name": "Song structure"},
+      "fixed_bpm": {"name": "Fixed BPM (0 = auto)"},
+      "meter": {"name": "Time signature"},
+      "caption_language": {"name": "Music description language"},
+      "caption_target_words": {"name": "Description words (0 = 250–450)"},
+      "ai_workshop_model": {"name": "AI Workshop model"},
+      "seed": {"name": "Writing seed"},
+      "lyrics_edit_scope": {"name": "Lyrics edit scope"},
+      "lyrics_edit_section": {"name": "Section to edit"},
+      "lyrics_edit_occurrence": {"name": "Section occurrence (0 = all)"},
+      "semantic_profile_mode": {"name": "Lyric meaning profile"},
+      "stage_cache": {"name": "Resume from stage cache"},
+      "custom_structure": {"name": "Custom structure"},
+      "lyrics_edit_request": {"name": "Lyrics edit instructions"},
+      "constraints_and_exclusions": {"name": "Constraints and exclusions"},
+      "custom_lyrics_language": {"name": "Custom lyrics language"},
+      "key_scale": {"name": "Key and scale"},
+      "custom_meter": {"name": "Custom time signature"},
+      "custom_model": {"name": "Custom model ID"},
+      "openai_base_url": {"name": "OpenAI-compatible base URL"},
+      "manual_lyrics_profile": {"name": "Custom lyric profile"},
+      "local_model": {"name": "Local GGUF model"},
+      "local_context_size": {"name": "Local context tokens"},
+      "local_max_tokens": {"name": "Local output tokens (including thinking)"},
+      "local_think_mode": {"name": "Local thinking"},
+      "local_reasoning_effort": {"name": "Local reasoning effort"},
+      "local_unload_policy": {"name": "Local model unload policy"},
+      "local_comfy_memory_policy": {"name": "ComfyUI memory policy"},
+      "recovery_slot": {"name": "Recovery slot (internal)"},
+      "recovery_action": {"name": "Recovery action (internal)"},
+      "provider_config": {"name": "Shared LLM provider"},
+      "lyric_plan": {"name": "Lyric plan"},
+      "arrangement_plan": {"name": "Arrangement plan"}
     },
     "outputs": {
       "0": {"name": "Lyrics"},
@@ -57,7 +184,24 @@
       "wh_ratio": {"name": "Aspect ratio"},
       "transparent_alpha": {"name": "Transparent RGBA"},
       "api_mode": {"name": "API mode"},
-      "api_key": {"name": "API Key"}
+      "api_key": {"name": "API Key"},
+      "ai_workshop_model": {"name": "AI Workshop model"},
+      "custom_model": {"name": "Custom model ID"},
+      "openai_base_url": {"name": "OpenAI-compatible base URL"},
+      "seed": {"name": "Writing seed"},
+      "local_model": {"name": "Local GGUF model"},
+      "local_mmproj": {"name": "Vision projector"},
+      "local_context_size": {"name": "Local context tokens"},
+      "local_max_tokens": {"name": "Local output tokens (including thinking)"},
+      "local_think_mode": {"name": "Local thinking"},
+      "local_reasoning_effort": {"name": "Local reasoning effort"},
+      "local_video_sample_fps": {"name": "Video sampling FPS"},
+      "local_unload_policy": {"name": "Local model unload policy"},
+      "local_comfy_memory_policy": {"name": "ComfyUI memory policy"},
+      "recovery_slot": {"name": "Recovery slot (internal)"},
+      "recovery_action": {"name": "Recovery action (internal)"},
+      "provider_config": {"name": "Shared LLM provider"},
+      "rewrite_profile": {"name": "Image edit rules"}
     },
     "outputs": {
       "0": {"name": "Image prompt"},
@@ -74,7 +218,28 @@
       "openai_base_url": {"name": "OpenAI Base URL"},
       "custom_model": {"name": "Custom model ID"},
       "temperature_policy": {"name": "Temperature policy"},
-      "extra_parameters_json": {"name": "Allowlisted extra request JSON"}
+      "extra_parameters_json": {"name": "Allowlisted extra request JSON"},
+      "local_model": {"name": "Local GGUF model"},
+      "local_mmproj": {"name": "Vision projector"},
+      "local_context_size": {"name": "Local context tokens"},
+      "local_max_tokens": {"name": "Local output tokens (including thinking)"},
+      "local_think_mode": {"name": "Local thinking"},
+      "local_reasoning_effort": {"name": "Local reasoning effort"},
+      "local_video_sample_fps": {"name": "Video sampling FPS"},
+      "local_unload_policy": {"name": "Local model unload policy"},
+      "local_comfy_memory_policy": {"name": "ComfyUI memory policy"},
+      "ai_workshop_model": {"name": "AI Workshop model"},
+      "strata_url": {"name": "Strata service URL"},
+      "strata_model": {"name": "Strata model"},
+      "strata_credential_alias": {"name": "Strata credential alias"},
+      "strata_reasoning_effort": {"name": "Strata reasoning effort"},
+      "strata_max_tokens": {"name": "Strata tokens (0 = remaining context)"},
+      "strata_reasoning_budget_tokens": {"name": "Strata reasoning tokens"},
+      "strata_video_mode": {"name": "Strata video mode"},
+      "strata_video_sample_fps": {"name": "Strata sampling FPS"},
+      "strata_video_max_frames": {"name": "Frames per video (64 total)"},
+      "strata_timeout_s": {"name": "Strata timeout (s; includes queue and retries)"},
+      "strata_allow_private_network": {"name": "Allow private network access"}
     },
     "outputs": {"0": {"name": "Provider config"}}
   },
@@ -87,7 +252,8 @@
       "expected_language": {"name": "Expected language"},
       "instrumental": {"name": "Instrumental"},
       "task_intent": {"name": "Task intent (optional)"},
-      "duration_seconds": {"name": "Target duration (0=auto)"}
+      "duration_seconds": {"name": "Target duration (0=auto)"},
+      "source_prompt": {"name": "Original prompt"}
     },
     "outputs": {
       "0": {"name": "Original prompt"},
@@ -121,7 +287,11 @@
       "ability_costs_and_limits": {"name": "Costs and limits"},
       "knowledge_gaps": {"name": "Character knowledge gaps"},
       "previous_state_json": {"name": "Previous state JSON (optional)"},
-      "previous_state": {"name": "Previous project state (optional, direct preferred)"}
+      "previous_state": {"name": "Previous project state (optional, direct preferred)"},
+      "project_brief": {"name": "Project brief"},
+      "confirmed_stages": {"name": "Confirmed stages"},
+      "revision_note": {"name": "Revision notes"},
+      "continuity_anchors": {"name": "Continuity anchors"}
     },
     "outputs": {
       "0": {"name": "Film project state"},
@@ -133,14 +303,14 @@
   "T8CharacterPerformanceBible": {
     "display_name": "T8 Character Performance Bible",
     "inputs": {
-      "character_id": {"name": "Character ID / 角色标识（Required / 必填）"},
-      "scene_objective": {"name": "Scene objective / 场景目标（Required / 必填）"},
-      "obstacle_and_stakes": {"name": "Obstacle & stakes / 阻力与失败代价（Required / 必填）"},
-      "tactics": {"name": "Tactics / 策略阶梯（Optional / 选填）"},
-      "physical_task_and_inertia": {"name": "Physical task & inertia / 手头动作与身体惯性（Optional / 选填）"},
-      "voice_lock": {"name": "Voice lock / 声音锁定（Optional / 选填）"},
-      "mask_break_trigger": {"name": "Mask-break trigger / 面具破裂触发（Optional / 选填）"},
-      "gaze_and_listening": {"name": "Gaze & listening / 视线与倾听反应（Optional / 选填）"}
+      "character_id": {"name": "Character ID (required)"},
+      "scene_objective": {"name": "Scene objective (required)"},
+      "obstacle_and_stakes": {"name": "Obstacle & stakes (required)"},
+      "tactics": {"name": "Tactics (optional)"},
+      "physical_task_and_inertia": {"name": "Physical task & inertia (optional)"},
+      "voice_lock": {"name": "Voice lock (optional)"},
+      "mask_break_trigger": {"name": "Mask-break trigger (optional)"},
+      "gaze_and_listening": {"name": "Gaze & listening (optional)"}
     },
     "outputs": {
       "0": {"name": "Character performance bible"},
@@ -161,7 +331,25 @@
   },
   "T8CreativeDirector": {
     "display_name": "T8 Creative Director",
-    "inputs": {"premise": {"name": "Creative premise (required)"}},
+    "inputs": {
+      "premise": {"name": "Creative premise (required)"},
+      "audience_policy": {"name": "Audience policy"},
+      "narrative_policy": {"name": "Narrative policy"},
+      "identity_policy": {"name": "Character identity policy"},
+      "world_policy": {"name": "Setting policy"},
+      "visual_policy": {"name": "Visual policy"},
+      "motion_policy": {"name": "Motion policy"},
+      "sound_policy": {"name": "Sound policy"},
+      "audience_and_use": {"name": "Audience and purpose"},
+      "narrative_arc": {"name": "Narrative arc"},
+      "character_identity": {"name": "Character identity"},
+      "world_and_space": {"name": "World and space"},
+      "visual_language": {"name": "Visual language"},
+      "motion_and_editing": {"name": "Movement and editing"},
+      "sound_and_music": {"name": "Sound and music"},
+      "exclusions": {"name": "Elements to avoid"},
+      "evolution_permissions": {"name": "Permitted changes"}
+    },
     "outputs": {"0": {"name": "Creative brief"}, "1": {"name": "Brief text"}, "2": {"name": "Brief JSON"}}
   },
   "T8CreativeContextAssembler": {
@@ -171,22 +359,62 @@
   },
   "T8DirectedRevision": {
     "display_name": "T8 Directed Revision",
-    "inputs": {"original_prompt": {"name": "Original prompt (required)"}, "revision_request": {"name": "Revision request (required)"}, "locked_anchors": {"name": "Locked anchors"}},
+    "inputs": {
+      "original_prompt": {"name": "Original prompt (required)"}, "revision_request": {"name": "Revision request (required)"}, "locked_anchors": {"name": "Locked anchors"},
+      "rewrite_mode": {"name": "Rewrite strength"},
+      "output_language": {"name": "Output language"},
+      "seed": {"name": "Writing seed"},
+      "creative_brief": {"name": "Creative brief"},
+      "api_key": {"name": "API key"},
+      "provider_config": {"name": "Shared LLM provider"}
+    },
     "outputs": {"0": {"name": "Revised prompt"}, "1": {"name": "Revision report JSON"}, "2": {"name": "Unified diff"}}
   },
   "T8LongFormPlanner": {
     "display_name": "T8 Long-form Planner",
-    "inputs": {"concept": {"name": "Full-film concept / script (required)"}, "total_duration_seconds": {"name": "Total duration (seconds)"}, "segment_duration_seconds": {"name": "Target segment duration (seconds)"}, "contract_failure_policy": {"name": "Contract failure handling"}},
+    "inputs": {
+      "concept": {"name": "Full-film concept / script (required)"}, "total_duration_seconds": {"name": "Total duration (seconds)"}, "segment_duration_seconds": {"name": "Target segment duration (seconds)"}, "contract_failure_policy": {"name": "Contract failure handling"},
+      "model_target": {"name": "Target model"},
+      "transition_policy": {"name": "Transition policy"},
+      "rewrite_mode": {"name": "Rewrite strength"},
+      "output_language": {"name": "Output language"},
+      "seed": {"name": "Writing seed"},
+      "creative_brief": {"name": "Creative brief"},
+      "continuity_anchors": {"name": "Continuity anchors"},
+      "api_key": {"name": "API key"},
+      "provider_config": {"name": "Shared LLM provider"},
+      "film_project_state": {"name": "Film project state"}
+    },
     "outputs": {"0": {"name": "Global continuity brief"}, "1": {"name": "H3 segments JSON"}, "2": {"name": "Seedance 2.0 segments JSON"}, "3": {"name": "Handoff table JSON"}}
   },
   "T8ReferenceRoleMapper": {
     "display_name": "T8 Reference Role Mapper",
-    "inputs": {"project_intent": {"name": "Creative intent (required)"}, "asset_notes": {"name": "Asset notes / forbidden borrowing"}},
+    "inputs": {
+      "project_intent": {"name": "Creative intent (required)"}, "asset_notes": {"name": "Asset notes / forbidden borrowing"},
+      "rewrite_mode": {"name": "Rewrite strength"},
+      "output_language": {"name": "Report language"},
+      "seed": {"name": "Writing seed"},
+      "reference_images": {"name": "Reference images"},
+      "reference_videos": {"name": "Reference videos"},
+      "creative_brief": {"name": "Creative brief"},
+      "api_key": {"name": "API key"},
+      "provider_config": {"name": "Shared LLM provider"}
+    },
     "outputs": {"0": {"name": "Reference role map"}, "1": {"name": "Role map JSON"}, "2": {"name": "Coverage & conflict report"}, "3": {"name": "Enhancer reference context"}}
   },
   "T8CreativeCandidateLab": {
     "display_name": "T8 Creative Candidate Lab",
-    "inputs": {"concept": {"name": "Creative request (required)"}, "candidate_count": {"name": "Candidate count (one request)"}, "divergence": {"name": "Direction divergence"}},
+    "inputs": {
+      "concept": {"name": "Creative request (required)"}, "candidate_count": {"name": "Candidate count (one request)"}, "divergence": {"name": "Direction divergence"},
+      "model_target": {"name": "Target model"},
+      "rewrite_mode": {"name": "Rewrite strength"},
+      "output_language": {"name": "Output language"},
+      "seed": {"name": "Writing seed"},
+      "creative_brief": {"name": "Creative brief"},
+      "must_keep": {"name": "Elements to preserve"},
+      "api_key": {"name": "API key"},
+      "provider_config": {"name": "Shared LLM provider"}
+    },
     "outputs": {"0": {"name": "Candidates JSON"}, "1": {"name": "Comparison report"}, "2": {"name": "Candidate 1"}, "3": {"name": "Candidate 2"}, "4": {"name": "Candidate 3"}, "5": {"name": "Candidate 4"}}
   },
   "T8CreativeCandidateSelector": {
@@ -196,42 +424,129 @@
   },
   "T8StoryboardPack": {
     "display_name": "T8 Storyboard Pack",
-    "inputs": {"concept": {"name": "Concept / selected direction (required)"}, "duration_seconds": {"name": "Target duration (seconds)"}, "shot_count": {"name": "Shot count"}, "contract_failure_policy": {"name": "Contract failure handling"}},
+    "inputs": {
+      "concept": {"name": "Concept / selected direction (required)"}, "duration_seconds": {"name": "Target duration (seconds)"}, "shot_count": {"name": "Shot count"}, "contract_failure_policy": {"name": "Contract failure handling"},
+      "model_target": {"name": "Target model"},
+      "rewrite_mode": {"name": "Rewrite strength"},
+      "output_language": {"name": "Output language"},
+      "seed": {"name": "Writing seed"},
+      "creative_brief": {"name": "Creative brief"},
+      "reference_role_map": {"name": "Reference role map"},
+      "performance_director_config": {"name": "Performance direction"},
+      "api_key": {"name": "API key"},
+      "provider_config": {"name": "Shared LLM provider"},
+      "film_project_state": {"name": "Film project state"},
+      "character_performance_bible": {"name": "Character performance bible"}
+    },
     "outputs": {"0": {"name": "Global prompt"}, "1": {"name": "Shot list JSON"}, "2": {"name": "Keyframe prompts JSON"}, "3": {"name": "Transitions & sound JSON"}}
   },
   "T8CreativeDNAMixer": {
     "display_name": "T8 Creative DNA Mixer",
-    "inputs": {"instance_intent": {"name": "Your creative content (required)"}, "structure_case": {"name": "Structure source"}, "camera_case": {"name": "Camera source"}, "payoff_case": {"name": "Payoff / ending source"}},
+    "inputs": {
+      "instance_intent": {"name": "Your creative content (required)"}, "structure_case": {"name": "Structure source"}, "camera_case": {"name": "Camera source"}, "payoff_case": {"name": "Payoff / ending source"},
+      "model_target": {"name": "Target model"}
+    },
     "outputs": {"0": {"name": "Creative DNA mix"}, "1": {"name": "Mix instruction"}, "2": {"name": "Mix JSON"}}
   },
   "T8PersonalCreativePreset": {
     "display_name": "T8 In-workflow Personal Creative Preset",
-    "inputs": {"preset_name": {"name": "Preset name (required)"}, "purpose": {"name": "Purpose (required)"}, "rights_confirmation": {"name": "Media and rules rights confirmation"}},
+    "inputs": {
+      "preset_name": {"name": "Preset name (required)"}, "purpose": {"name": "Purpose (required)"}, "rights_confirmation": {"name": "Media and rules rights confirmation"},
+      "recommended_input": {"name": "Recommended input format"},
+      "structure_anchors": {"name": "Structural anchors"},
+      "creative_rules": {"name": "Creative rules"},
+      "exclusions": {"name": "Elements to avoid"}
+    },
     "outputs": {"0": {"name": "Personal preset"}, "1": {"name": "Preset instruction"}, "2": {"name": "Preset JSON"}}
   },
   "T8MusicCreativeLab": {
     "display_name": "T8 Music Creative Lab",
-    "inputs": {"operation": {"name": "Operation"}, "music_idea": {"name": "Music idea (required)"}, "lyrics_language": {"name": "Lyrics language"}, "candidate_count": {"name": "Candidate count"}},
+    "inputs": {
+      "operation": {"name": "Operation"}, "music_idea": {"name": "Music idea (required)"}, "lyrics_language": {"name": "Lyrics language"}, "candidate_count": {"name": "Candidate count"},
+      "rewrite_mode": {"name": "Rewrite strength"},
+      "seed": {"name": "Writing seed"},
+      "source_lyrics": {"name": "Source lyrics"},
+      "source_caption": {"name": "Source music description"},
+      "custom_language": {"name": "Custom lyrics language"},
+      "edit_request": {"name": "Edit instructions"},
+      "locked_text": {"name": "Lyrics to preserve exactly"},
+      "api_key": {"name": "API key"},
+      "provider_config": {"name": "Shared LLM provider"}
+    },
     "outputs": {"0": {"name": "Selected result"}, "1": {"name": "Candidates JSON"}, "2": {"name": "Song titles JSON"}, "3": {"name": "Soft QA report"}, "4": {"name": "Version diff"}}
   },
   "T8CreativeVersionStack": {
     "display_name": "T8 Creative Version Stack",
-    "inputs": {"base_version": {"name": "Version 1 (required)"}, "selected_version": {"name": "Select version (1–8)"}, "version_notes": {"name": "Version notes"}},
+    "inputs": {
+      "base_version": {"name": "Version 1 (required)"}, "selected_version": {"name": "Select version (1–8)"}, "version_notes": {"name": "Version notes"},
+      "versions": {"name": "Versions"}
+    },
     "outputs": {"0": {"name": "Selected text"}, "1": {"name": "Version history JSON"}, "2": {"name": "Diff from previous"}}
   },
   "T8MusicVideoBeatSheet": {
     "display_name": "T8 Music-to-Video Beat Sheet",
-    "inputs": {"video_intent": {"name": "MV / video intent (required)"}, "lyrics": {"name": "Lyrics (optional)"}, "music_caption": {"name": "Music Caption (optional)"}, "known_bpm": {"name": "Known BPM (0=unknown)"}},
+    "inputs": {
+      "video_intent": {"name": "MV / video intent (required)"}, "lyrics": {"name": "Lyrics (optional)"}, "music_caption": {"name": "Music Caption (optional)"}, "known_bpm": {"name": "Known BPM (0=unknown)"},
+      "duration_seconds": {"name": "Duration (s)"},
+      "shot_count": {"name": "Shot count"},
+      "output_language": {"name": "Output language"},
+      "rewrite_mode": {"name": "Rewrite strength"},
+      "seed": {"name": "Writing seed"},
+      "known_time_cues": {"name": "Known times, drops and accents"},
+      "api_key": {"name": "API key"},
+      "provider_config": {"name": "Shared LLM provider"}
+    },
     "outputs": {"0": {"name": "Beat sheet"}, "1": {"name": "Beat sheet JSON"}, "2": {"name": "H3 direction"}, "3": {"name": "Seedance 2.0 direction"}}
   },
   "T8LyricWriter": {
     "display_name": "T8 Lyric Writer",
-    "inputs": {"music_idea": {"name": "Music idea (required)"}, "lyrics_mode": {"name": "Lyrics mode"}, "lyrics_language": {"name": "Lyrics language"}, "api_mode": {"name": "LLM provider"}, "api_key": {"name": "LLM API Key"}, "provider_config": {"name": "Shared LLM provider config (optional)"}},
+    "inputs": {
+      "music_idea": {"name": "Music idea (required)"}, "lyrics_mode": {"name": "Lyrics mode"}, "lyrics_language": {"name": "Lyrics language"}, "api_mode": {"name": "LLM provider"}, "api_key": {"name": "LLM API Key"}, "provider_config": {"name": "Shared LLM provider config (optional)"},
+      "song_type": {"name": "Song type"},
+      "quality_mode": {"name": "Quality checks"},
+      "seed": {"name": "Writing seed"},
+      "ai_workshop_model": {"name": "AI Workshop model"},
+      "llm_max_tokens": {"name": "Writer output token budget"},
+      "local_model": {"name": "Local GGUF model"},
+      "local_context_size": {"name": "Local context tokens"},
+      "local_max_tokens": {"name": "Local output tokens (including thinking)"},
+      "local_think_mode": {"name": "Local thinking"},
+      "local_reasoning_effort": {"name": "Local reasoning effort"},
+      "local_unload_policy": {"name": "Local model unload policy"},
+      "local_comfy_memory_policy": {"name": "ComfyUI memory policy"},
+      "to_whom": {"name": "Who the song is for"},
+      "at_what_moment": {"name": "Moment in the story"},
+      "anchor_object": {"name": "Key object"},
+      "existing_lyrics": {"name": "Existing lyrics"},
+      "structure": {"name": "Song structure"},
+      "constraints": {"name": "Constraints and exclusions"},
+      "custom_model": {"name": "Custom model ID"},
+      "openai_base_url": {"name": "OpenAI-compatible base URL"}
+    },
     "outputs": {"0": {"name": "Lyrics"}, "1": {"name": "Lyric plan JSON"}, "2": {"name": "Lyric report JSON"}}
   },
   "T8ArrangementPlanner": {
     "display_name": "T8 Arrangement Planner",
-    "inputs": {"music_idea": {"name": "Music idea (required)"}, "genre": {"name": "Genre"}, "instruments": {"name": "Instruments and vocal"}, "bpm": {"name": "BPM (0=AUTO)"}, "meter": {"name": "Meter"}, "key_scale": {"name": "Key / scale"}, "api_mode": {"name": "LLM provider"}, "api_key": {"name": "LLM API Key"}, "provider_config": {"name": "Shared LLM provider config (optional)"}},
+    "inputs": {
+      "music_idea": {"name": "Music idea (required)"}, "genre": {"name": "Genre"}, "instruments": {"name": "Instruments and vocal"}, "bpm": {"name": "BPM (0=AUTO)"}, "meter": {"name": "Meter"}, "key_scale": {"name": "Key / scale"}, "api_mode": {"name": "LLM provider"}, "api_key": {"name": "LLM API Key"}, "provider_config": {"name": "Shared LLM provider config (optional)"},
+      "target_duration_seconds": {"name": "Planning duration (s; estimate)"},
+      "quality_mode": {"name": "Quality checks"},
+      "seed": {"name": "Writing seed"},
+      "ai_workshop_model": {"name": "AI Workshop model"},
+      "llm_max_tokens": {"name": "Writer output token budget"},
+      "local_model": {"name": "Local GGUF model"},
+      "local_context_size": {"name": "Local context tokens"},
+      "local_max_tokens": {"name": "Local output tokens (including thinking)"},
+      "local_think_mode": {"name": "Local thinking"},
+      "local_reasoning_effort": {"name": "Local reasoning effort"},
+      "local_unload_policy": {"name": "Local model unload policy"},
+      "local_comfy_memory_policy": {"name": "ComfyUI memory policy"},
+      "structure": {"name": "Song structure"},
+      "constraints": {"name": "Constraints and exclusions"},
+      "lyric_plan": {"name": "Lyric plan"},
+      "custom_model": {"name": "Custom model ID"},
+      "openai_base_url": {"name": "OpenAI-compatible base URL"}
+    },
     "outputs": {"0": {"name": "Arrangement plan JSON"}, "1": {"name": "Arrangement summary"}, "2": {"name": "Arrangement report JSON"}}
   },
   "Qwen4GGUFChatT8": {
@@ -473,5 +788,244 @@
         "name": "Enhancement report JSON"
       }
     }
+  },
+  "T8PerformanceDirectorConfig": {
+    "display_name": "T8 Performance Director",
+    "inputs": {
+      "mode": {"name": "Performance mode"}
+    },
+    "outputs": {"0": {"name": "Performance direction"}}
+  },
+  "YuE2MusicPromptEnhancerT8": {
+    "display_name": "YuE2 Music Prompt and Lyrics (T8)",
+    "inputs": {
+      "music_idea": {"name": "Song idea"},
+      "lyrics_mode": {"name": "Lyrics mode"},
+      "lyrics_language": {"name": "Lyrics language"},
+      "lyrics": {"name": "Existing lyrics (keep / edit)"},
+      "cot": {"name": "YuE2 score planning"},
+      "api_mode": {"name": "Writing provider"},
+      "quality_mode": {"name": "Quality checks"},
+      "seed": {"name": "Writing seed"},
+      "style_language": {"name": "Style description language"},
+      "structure": {"name": "Song structure"},
+      "genre": {"name": "Genre"},
+      "vocal": {"name": "Vocals"},
+      "instruments": {"name": "Instruments"},
+      "bpm": {"name": "BPM (0 = auto)"},
+      "meter": {"name": "Time signature"},
+      "key_scale": {"name": "Key and scale"},
+      "constraints": {"name": "Constraints and exclusions"},
+      "target_duration_seconds": {"name": "Target duration (s)"},
+      "creativity": {"name": "Creative freedom"},
+      "edit_section": {"name": "Section to edit"},
+      "edit_occurrence": {"name": "Occurrence to edit"},
+      "edit_request": {"name": "Edit instructions"},
+      "abc": {"name": "Existing ABC score (optional)"},
+      "abc_action": {"name": "ABC score handling"},
+      "yue2_seed": {"name": "YuE2 audio seed"},
+      "song_id": {"name": "Song export ID"},
+      "cfg_scale": {"name": "YuE2 CFG (−1 = official default)"},
+      "ai_workshop_model": {"name": "AI Workshop model"},
+      "custom_model": {"name": "Custom model ID"},
+      "openai_base_url": {"name": "OpenAI-compatible base URL"},
+      "llm_max_tokens": {"name": "Writer output token budget"},
+      "local_model": {"name": "Local GGUF model"},
+      "local_context_size": {"name": "Local context tokens"},
+      "local_max_tokens": {"name": "Local output tokens (including thinking)"},
+      "local_think_mode": {"name": "Local thinking"},
+      "local_reasoning_effort": {"name": "Local reasoning effort"},
+      "local_unload_policy": {"name": "Local model unload policy"},
+      "local_comfy_memory_policy": {"name": "ComfyUI memory policy"},
+      "recovery_slot": {"name": "Recovery slot (internal)"},
+      "recovery_action": {"name": "Recovery action (internal)"},
+      "abc_source": {"name": "When ABC is not provided"},
+      "api_key": {"name": "API key"},
+      "provider_config": {"name": "Shared LLM provider"},
+      "lyric_plan": {"name": "Lyric plan"},
+      "arrangement_plan": {"name": "Arrangement plan"}
+    },
+    "outputs": {"0": {"name": "Style"}, "1": {"name": "Lyrics"}, "2": {"name": "ABC score"}, "3": {"name": "YuE2 request JSON"}, "4": {"name": "Creation report JSON"}}
+  },
+  "T8CombatCameraConfig": {
+    "display_name": "T8 Combat Camera Config",
+    "inputs": {
+      "mode": {"name": "Combat camera mode"},
+      "continuity": {"name": "Shot continuity"},
+      "impact": {"name": "Impact style"}
+    },
+    "outputs": {"0": {"name": "Combat camera config"}}
+  },
+  "T8SpeechReference": {
+    "display_name": "T8 Speech Reference (off by default)",
+    "inputs": {
+      "mode": {"name": "Speech reference mode"},
+      "source_mode": {"name": "Source (select one)"},
+      "purpose": {"name": "Purpose"},
+      "provided_text": {"name": "Transcript or subtitles"},
+      "provided_format": {"name": "Transcript format"},
+      "speaker_map_json": {"name": "Speaker mapping JSON"},
+      "partial_policy": {"name": "Partial result policy"},
+      "failure_policy": {"name": "On failure"},
+      "start_s": {"name": "Window start (s)"},
+      "duration_s": {"name": "Duration (s; 0 = remainder)"},
+      "language": {"name": "ASR language"},
+      "context": {"name": "Transcription context"},
+      "audio_track": {"name": "Audio track"},
+      "channel": {"name": "Audio channel"},
+      "offset_ms": {"name": "Time offset (ms)"},
+      "timeout_s": {"name": "Timeout (s)"},
+      "audio": {"name": "Audio"},
+      "video": {"name": "Video"},
+      "provider_config": {"name": "Strata service config (optional)"}
+    },
+    "outputs": {"0": {"name": "Speech reference"}, "1": {"name": "Transcript"}, "2": {"name": "Timed transcript JSON"}, "3": {"name": "SRT subtitles"}}
+  },
+  "MOSSImagePromptEnhancerT8": {
+    "display_name": "MOSS Image Prompt Enhancer (T8)",
+    "inputs": {
+      "prompt": {"name": "Image brief"},
+      "operation": {"name": "Operation"},
+      "output_format": {"name": "Output format"},
+      "width": {"name": "Width"},
+      "height": {"name": "Height"},
+      "output_language": {"name": "Description language"},
+      "api_mode": {"name": "Writing provider"},
+      "reference_images": {"name": "Reference images"},
+      "api_key": {"name": "API key"},
+      "provider_config": {"name": "Shared LLM provider"},
+      "locked_text": {"name": "Exact text to preserve"},
+      "max_output_chars": {"name": "Description character limit (0 = auto)"},
+      "max_corrections": {"name": "Maximum corrections (0 = off)"},
+      "llm_max_tokens": {"name": "Writer output token budget"},
+      "draft_json": {"name": "Editable draft JSON"},
+      "ai_workshop_model": {"name": "AI Workshop model"},
+      "custom_model": {"name": "Custom model ID"},
+      "openai_base_url": {"name": "OpenAI-compatible base URL"},
+      "seed": {"name": "Writing seed"},
+      "local_model": {"name": "Local GGUF model"},
+      "local_mmproj": {"name": "Vision projector"},
+      "local_context_size": {"name": "Local context tokens"},
+      "local_max_tokens": {"name": "Local output tokens (including thinking)"},
+      "local_think_mode": {"name": "Local thinking"},
+      "local_reasoning_effort": {"name": "Local reasoning effort"},
+      "local_unload_policy": {"name": "Local model unload policy"},
+      "local_comfy_memory_policy": {"name": "ComfyUI memory policy"},
+      "recovery_slot": {"name": "Recovery slot (internal)"},
+      "recovery_action": {"name": "Recovery action (internal)"},
+      "authoring_profile": {"name": "Authoring profile"}
+    },
+    "outputs": {"0": {"name": "Positive prompt"}, "1": {"name": "Width"}, "2": {"name": "Height"}, "3": {"name": "Resolved format"}, "4": {"name": "Editable draft JSON"}, "5": {"name": "Report JSON"}}
+  },
+  "T8StoryboardDirectorConfig": {
+    "display_name": "T8 Storyboard Director (experimental)",
+    "inputs": {
+      "mode": {"name": "Storyboard mode"}
+    },
+    "outputs": {"0": {"name": "Storyboard direction"}}
+  },
+  "T8H3VisualMarkerConfig": {
+    "display_name": "T8 H3 Visual Markers (experimental)",
+    "inputs": {
+      "mode": {"name": "Marker mode"},
+      "picture_selector": {"name": "Picture number (0 = unique match)"},
+      "marker_plan": {"name": "Marker plan"}
+    },
+    "outputs": {"0": {"name": "Visual marker config"}}
+  },
+  "T8H3SpatialMarkerCanvas": {
+    "display_name": "T8 H3 Spatial Marker Canvas",
+    "inputs": {
+      "image": {"name": "Source image"},
+      "mode": {"name": "Marking mode"},
+      "markers_json": {"name": "Markers JSON"},
+      "line_width": {"name": "Line width"},
+      "expected_source_sha256": {"name": "Expected source SHA-256"}
+    },
+    "outputs": {"0": {"name": "Marked image"}, "1": {"name": "Marker plan"}, "2": {"name": "Source image"}, "3": {"name": "Markers JSON"}, "4": {"name": "Report JSON"}}
+  },
+  "MOSSAuthoringDirectorT8": {
+    "display_name": "MOSS Authoring Director (T8)",
+    "inputs": {
+      "brief": {"name": "Creative brief"},
+      "profile": {"name": "Authoring profile"},
+      "width": {"name": "Width"},
+      "height": {"name": "Height"},
+      "max_output_chars": {"name": "Description character limit (0 = auto)"},
+      "max_corrections": {"name": "Maximum corrections (0 = off)"},
+      "page_count": {"name": "Comic pages (0 = auto; ignored by Fisher)"},
+      "reference_mode": {"name": "Fisher reference mode (not used for comics)"},
+      "descriptive_language": {"name": "Description language"},
+      "provider_config": {"name": "Shared LLM provider (required to generate)"},
+      "reference_images": {"name": "Reference images"},
+      "locked_text": {"name": "Exact text to preserve"},
+      "continuity_context": {"name": "Continuity notes"},
+      "layout_context_json": {"name": "Revision context JSON"},
+      "preserve_layout": {"name": "Preserve layout"},
+      "llm_max_tokens": {"name": "Writer output token budget"},
+      "seed": {"name": "Writing seed"},
+      "recovery_slot": {"name": "Recovery slot (internal)"},
+      "recovery_action": {"name": "Recovery action (internal)"}
+    },
+    "outputs": {"0": {"name": "Bundle JSON"}, "1": {"name": "Unit count"}, "2": {"name": "Report JSON"}, "3": {"name": "Bilingual page text"}}
+  },
+  "MOSSAuthoringPageT8": {
+    "display_name": "MOSS Authoring Page (T8)",
+    "inputs": {
+      "bundle_json": {"name": "Complete bundle JSON"},
+      "page_index": {"name": "Page number (starts at 1)"},
+      "language": {"name": "Description language"}
+    },
+    "outputs": {"0": {"name": "Positive prompt"}, "1": {"name": "Width"}, "2": {"name": "Height"}, "3": {"name": "Resolved format"}, "4": {"name": "Native draft JSON"}, "5": {"name": "Selection report JSON"}, "6": {"name": "Comic source JSON"}, "7": {"name": "Bilingual text"}, "8": {"name": "Unit ID"}}
+  },
+  "T8ColorStyleConfig": {
+    "display_name": "T8 Color Style Config",
+    "inputs": {
+      "mode": {"name": "Color style mode"},
+      "palette": {"name": "Palette"},
+      "scope": {"name": "Scope"}
+    },
+    "outputs": {"0": {"name": "Color style"}}
+  },
+  "T8CreatorStyleConfig": {
+    "display_name": "T8 Creator Style Config",
+    "inputs": {
+      "mode": {"name": "Creator style mode"},
+      "creator": {"name": "Director or creator"}
+    },
+    "outputs": {"0": {"name": "Creator style"}}
+  },
+  "MiniMaxH3ImagePromptEnhancerT8": {
+    "display_name": "MiniMax H3 Image Prompt Enhancer (T8)",
+    "inputs": {
+      "prompt": {"name": "Image brief or edit instructions"},
+      "task_type": {"name": "Task"},
+      "aspect_ratio": {"name": "Aspect ratio"},
+      "target_words": {"name": "Target English words (0 = auto)"},
+      "api_mode": {"name": "Writing provider"},
+      "reference_images": {"name": "Reference images"},
+      "api_key": {"name": "API key"},
+      "provider_config": {"name": "Shared LLM provider"},
+      "locked_text": {"name": "Exact text to preserve"},
+      "max_corrections": {"name": "Maximum corrections (0 = off)"},
+      "llm_max_tokens": {"name": "Writer output token budget"},
+      "ai_workshop_model": {"name": "AI Workshop model"},
+      "custom_model": {"name": "Custom model ID"},
+      "openai_base_url": {"name": "OpenAI-compatible base URL"},
+      "seed": {"name": "Writing seed"},
+      "local_model": {"name": "Local GGUF model"},
+      "local_mmproj": {"name": "Vision projector"},
+      "local_context_size": {"name": "Local context tokens"},
+      "local_max_tokens": {"name": "Local output tokens (including thinking)"},
+      "local_think_mode": {"name": "Local thinking"},
+      "local_reasoning_effort": {"name": "Local reasoning effort"},
+      "local_unload_policy": {"name": "Local model unload policy"},
+      "local_comfy_memory_policy": {"name": "ComfyUI memory policy"},
+      "recovery_slot": {"name": "Recovery slot (internal)"},
+      "recovery_action": {"name": "Recovery action (internal)"},
+      "width": {"name": "Width"},
+      "height": {"name": "Height"}
+    },
+    "outputs": {"0": {"name": "Expanded prompt"}, "1": {"name": "Aspect ratio"}, "2": {"name": "Official JSON"}, "3": {"name": "Report JSON"}}
   }
 }

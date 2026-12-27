@@ -5,6 +5,15 @@ Semantic Versioning and match the versions published to the Comfy Registry.
 
 ## [Unreleased]
 
+## [1.47.9] - 2026-12-27
+
+- Fix H3 first-frame language corrections returned inside an editor envelope. Preserve shot numbering and quoted text, and keep local Qwen thinking controls, special tokens, and response handling compatible across Python runtimes.
+- Refresh GGUF and projector discovery after directory changes even when timestamps are preserved. Respect restricted CPU affinity and handle Qwen4 loader options on supported wheels.
+- Isolate result recovery across workflows and repeated subgraph instances. Keep YuE2 restore commands transient and use ComfyUI-aware routes for frontend actions.
+- Improve HappyWan multi-shot timing and dense dance prompts, defer Qwen Image mode checks for linked inputs, and correct local MOSS page geometry and planning output.
+- Keep candidate indices selectable, render lyric and caption sections as text, preserve source lyrics after empty edits, and retain input concepts when global planning fields are missing.
+- Complete English and Chinese node metadata and help for all 41 nodes. Existing node IDs and workflow interfaces are unchanged.
+
 ## [1.47.8] - 2026-12-27
 
 - Ship the local Qwen thinking fix from the 1.47.7 candidate with a compatibility correction for Python runtime instances without text-specific options. Keep YuE2 JSON schema forwarding intact on both Python paths.

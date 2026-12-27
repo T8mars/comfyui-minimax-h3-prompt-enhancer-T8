@@ -149,7 +149,8 @@ function renderDialog(record) {
 
 export async function showRedactedDiagnostics(component) {
     try {
-        const response = await fetch("/t8-prompt-enhancer/diagnostics", {
+        const { api } = await import("../../scripts/api.js");
+        const response = await api.fetchApi("/t8-prompt-enhancer/diagnostics", {
             method: "GET",
             credentials: "same-origin",
             cache: "no-store",

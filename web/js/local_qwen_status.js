@@ -1,9 +1,10 @@
+import { api } from "../../scripts/api.js";
 const STATUS_URL = "/t8-prompt-enhancer/local-qwen/status";
 export const LLAMA_CPP_PYTHON_WHEELS_URL = "https://github.com/JamePeng/llama-cpp-python/releases";
 
 
 async function fetchLocalStatus(refresh = false) {
-    const response = await fetch(`${STATUS_URL}${refresh ? "?refresh=1" : ""}`, { cache: "no-store" });
+    const response = await api.fetchApi(`${STATUS_URL}${refresh ? "?refresh=1" : ""}`, { cache: "no-store" });
     let payload = {};
     try {
         payload = await response.json();

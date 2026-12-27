@@ -1,6 +1,7 @@
 // UI-only actions. They never form part of the workflow's positional widget list.
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
+import { recoveryTarget } from "./completion_recovery_core.mjs";
 import { addCompletionRecoveryButton } from "./completion_recovery_ui.mjs";
 import { ensureAcrossGraphs, ensureWorkflowOwner } from "./h3_image_ui.mjs";
 
@@ -311,11 +312,13 @@ function install(n) {
     if(recovery){recovery.label=recovery.name="恢复上次结果 / Restore last";recovery.serialize=false;}
     button(n,"从上次结果切换段 / Select cached part",async()=>{
         n.t8EnsureRecoverySlot?.();
-        const slot=widget(n,"recovery_slot")?.value, action=widget(n,"recovery_action");
+        const current=()=>recoveryTarget(n,app.rootGraph || app.graph,widget(n,"recovery_slot")?.value);
+        const {slot}=current(), action=widget(n,"recovery_action");
         if(!slot || !action) throw Error("恢复槽未就绪。");
-        const resp=await fetch(`/t8-prompt-enhancer/completion-recovery/${encodeURIComponent(ID)}/${encodeURIComponent(slot)}`,
+        const resp=await api.fetchApi(`/t8-prompt-enhancer/completion-recovery/${encodeURIComponent(ID)}/${encodeURIComponent(slot)}`,
             {cache:"no-store",headers:{Accept:"application/json"}});
         if(!resp.ok || !(await resp.json()).recoverable)throw Error("没有可切换的完整缓存，请先运行增强。");
+        if(current().slot!==slot || widget(n,"recovery_action")!==action)throw Error("工作流已更改，请重试。");
         action.value="select_part";
         try{await queueText(n);}finally{action.value="normal";}
     });

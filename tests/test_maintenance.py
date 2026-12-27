@@ -1,3 +1,4 @@
+import asyncio
 import importlib.util
 import json
 import sys
@@ -251,42 +252,36 @@ class MaintenanceTests(unittest.TestCase):
         self.assertNotIn("../../../example_workflows", guide)
 
     def test_locales_and_node_docs_cover_all_v3_nodes(self):
-        node_ids = {
-            "HappyWanPromptEnhancerT8",
-            "MiniMaxH3PromptEnhancerT8",
-            "Seedance20PromptEnhancerT8",
-            "MiniMaxMusic3PromptEnhancerT8",
-            "T8LyricWriter",
-            "T8ArrangementPlanner",
-            "QwenImage21PromptEnhancerT8",
-            "Qwen4GGUFChatT8",
-            "T8LLMProviderConfig",
-            "T8PromptInspector",
-            "T8PromptText",
-            "T8ShowText",
-            "T8FilmProjectRouter",
-            "T8CharacterPerformanceBible",
-            "T8CharacterPerformanceBibleStack",
-            "T8CreativeDirector",
-            "T8CreativeContextAssembler",
-            "T8DirectedRevision",
-            "T8LongFormPlanner",
-            "T8ReferenceRoleMapper",
-            "T8CreativeCandidateLab",
-            "T8CreativeCandidateSelector",
-            "T8StoryboardPack",
-            "T8CreativeDNAMixer",
-            "T8PersonalCreativePreset",
-            "T8MusicCreativeLab",
-            "T8CreativeVersionStack",
-            "T8MusicVideoBeatSheet",
-        }
+        # Compare against the registered extension, not a second, easily
+        # outdated list of node IDs. Hidden API fields are not user inputs.
+        async def registered_nodes():
+            extension = await package.comfy_entrypoint()
+            return await extension.get_node_list()
+
+        spec = importlib.util.spec_from_file_location(
+            "t8_locale_test_package", ROOT / "__init__.py", submodule_search_locations=[str(ROOT)]
+        )
+        package = importlib.util.module_from_spec(spec)
+        with patch.object(sys, "path", [str(ROOT.parents[1]), *sys.path]), patch.dict(sys.modules, {spec.name: package}):
+            spec.loader.exec_module(package)
+            classes = asyncio.run(registered_nodes())
+            nodes = {node.GET_SCHEMA().node_id: node.GET_NODE_INFO_V1() for node in classes}
+        self.assertEqual(len(nodes), len(classes), "Duplicate node IDs")
+        self.assertTrue(nodes)
         for locale in ("en", "zh"):
             data = json.loads((ROOT / "locales" / locale / "nodeDefs.json").read_text(encoding="utf-8"))
-            self.assertEqual(set(data), node_ids)
-        for node_id in node_ids:
-            for language in ("en", "zh"):
-                self.assertTrue((ROOT / "web" / "js" / "docs" / node_id / f"{language}.md").is_file())
+            self.assertEqual(set(data), set(nodes))
+            for node_id, info in nodes.items():
+                with self.subTest(locale=locale, node=node_id):
+                    entry = data[node_id]
+                    self.assertTrue(entry["display_name"].strip())
+                    inputs = {k for group in ("required", "optional") for k in info["input"].get(group, {})}
+                    self.assertEqual(set(entry["inputs"]), inputs)
+                    self.assertEqual(set(entry["outputs"]), {str(i) for i in range(len(info["output"]))})
+                    for field in (*entry["inputs"].values(), *entry["outputs"].values()):
+                        self.assertTrue(field["name"].strip())
+                    help_file = ROOT / "web" / "js" / "docs" / node_id / f"{locale}.md"
+                    self.assertTrue(help_file.read_text(encoding="utf-8").strip())
 
 
 if __name__ == "__main__":

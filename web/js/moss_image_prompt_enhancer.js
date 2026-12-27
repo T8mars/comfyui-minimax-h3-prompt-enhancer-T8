@@ -1,5 +1,6 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
+import { recoveryTarget } from "./completion_recovery_core.mjs";
 import { addCompletionRecoveryButton } from "./completion_recovery_ui.mjs";
 import { showRedactedDiagnostics } from "./diagnostics_viewer.mjs";
 import { showProviderCapability } from "./provider_capability_ui.mjs";
@@ -73,7 +74,7 @@ function actions(node) {
     action("⚙ 高级设置（选填）/ Advanced", () => { node.t8MossAdvanced = !node.t8MossAdvanced; refreshMoss(node); });
     node.t8MossProviderWidget = action("实际渠道 / Effective provider", () => window.alert(effectiveMossMode(node)));
     node.t8MossStatusWidget = action("等待执行 / Ready · Token未核验", () => window.alert(mossStatus(node.t8MossLast, node.t8MossStale)));
-    const recovery = addCompletionRecoveryButton(node, MOSS_ID);
+    const recovery = addCompletionRecoveryButton(node, MOSS_ID, { workflowScoped: true });
     if (recovery) {
         recovery.label = recovery.name = "🔄 恢复上次成功结果（不重新生成）/ Restore";
         recovery.serialize = false;
@@ -83,11 +84,14 @@ function actions(node) {
     }
     action("📝 查看失败草稿（未验证，不接下游）/ Failed draft", async () => {
         node.t8EnsureRecoverySlot?.();
-        const slot = node.widgets?.find(w => w.name === "recovery_slot")?.value || "";
+        const current = () => recoveryTarget(node, app.rootGraph || app.graph,
+            node.widgets?.find(w => w.name === "recovery_slot")?.value || "");
         try {
+            const {slot} = current();
             const response = await api.fetchApi(`/t8-prompt-enhancer/moss-image/draft/${encodeURIComponent(slot)}`, { cache: "no-store" });
             if (!response.ok) throw new Error("No retained draft");
             const data = await response.json();
+            if (current().slot !== slot) return;
             dialog(`未验证，不可直接接正向 / Unverified${data.truncated ? " · 展示已截短 / Truncated" : ""}\n${String(data.draft || "")}`, "失败草稿 / Failed draft");
         } catch { window.alert("没有保留的失败草稿或已过期 / No retained draft or expired."); }
     });
@@ -168,6 +172,7 @@ app.registerExtension({
             return result;
         };
         Type.prototype.onAdded = function () {
+            this.t8MossRemoved = false;
             const result = added?.apply(this, arguments); observeSharedConfig(this); return result;
         };
         Type.prototype.onDrawForeground = function (context) {

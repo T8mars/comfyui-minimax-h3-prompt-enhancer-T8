@@ -257,6 +257,48 @@ class RuntimeTests(unittest.TestCase):
                 result = r.run(current, values, r.prepare(values, references), counts, progress)
         return result, seen, counts, progress
 
+    def test_local_comic_constrains_stage_types_and_still_validates_semantics(self):
+        _, seen, _, _ = self.local_fixture(controls(page_count=1), [plan(1), source_reply(), translation_reply()])
+        options = [kwargs for _, kwargs in seen["calls"]]
+        schema = options[0]["response_format"]["schema"]
+        self.assertEqual(schema["properties"]["shared_facts"], {"type": "string"})
+        page = schema["properties"]["units"]["items"]
+        self.assertEqual(set(page["required"]), r._PLAN_FIELDS)
+        self.assertEqual(page["properties"]["reference_indices"]["items"]["type"], "integer")
+        self.assertEqual(page["properties"]["locked_visible_blocks"]["items"]["type"], "string")
+        self.assertIn("object for inanimate subjects", seen["calls"][1][0][0]["content"])
+        source = options[1]["response_format"]["schema"]["properties"]
+        self.assertEqual(set(source), {"source", "sidecar"})
+        layout = source["source"]["properties"]
+        self.assertEqual(layout["summary"]["properties"]["canvas"]["const"], "multi_panel")
+        self.assertIn("comic_panel", layout["items"]["items"]["properties"]["label"]["enum"])
+        self.assertIn("panel_count", source["sidecar"]["properties"]["layout_signature"]["required"])
+        translation = options[2]["response_format"]["schema"]["properties"]
+        self.assertEqual(translation["item_captions"]["required"], comic()[1]["item_ids"])
+        for invalid in ({"key": "value"}, ["fact"]):
+            with self.assertRaises(native.MossContractError):
+                r._validate_plan(encode({**plan(1), "shared_facts": invalid}), controls(), r.prepare(controls()))
+
+    def test_local_fresh_page_accepts_reversed_corners_but_not_invalid_geometry(self):
+        response = source_reply()
+        box = response["source"]["items"][1]
+        box["bbox"] = [128, 640, 960, 320]
+        values = controls(page_count=1)
+        args = values, r.prepare(values), page_plan("p1"), None, c.visible_blocks(response["source"]), 1256, 1672
+        validate = r._source_validator(*args, local=True)
+        result = validate(encode(response))
+        self.assertEqual(result[6]["source"]["items"][1]["bbox"], [128, 320, 960, 640])
+        self.assertEqual(box["bbox"], [128, 640, 960, 320])
+        # Imported drafts, remote pages and existing layout revisions retain their stricter checks.
+        with self.assertRaises(native.MossContractError):
+            r._source_validator(*args)(encode(response))
+        with self.assertRaises(native.MossContractError):
+            r._source_validator(*args[:3], {"sources": {"en": comic()[0]}}, *args[4:], local=True)(encode(response))
+        for invalid in ([10, 35, 10, 30], [-1, 640, 960, 320], [1257, 32, 40, 70], [True, 1, 90, 120]):
+            box["bbox"] = invalid
+            with self.subTest(box=invalid), self.assertRaises(native.MossContractError):
+                validate(encode(response))
+
     def test_local_collection_owns_one_provider_and_releases_it_after_all_stages(self):
         result, seen, counts, _progress = self.local_fixture(controls(), [plan(), source_reply(), translation_reply(), source_reply(), translation_reply()])
         self.assertEqual((seen["enter"], len(seen["instances"]), len(seen["exit"])), (1, 1, 1))

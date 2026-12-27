@@ -32,6 +32,35 @@ class LocalPlacementTests(unittest.TestCase):
                 patch.object(memory, "_size", side_effect=sizes.__getitem__):
             return memory.placement_options(MODEL, info(arch), PROJ if vision else None, context, parameters)
 
+    def test_restricted_affinity_caps_only_declared_pools_on_all_placement_paths(self):
+        names = ("n_threads", "n_threads_batch")
+        with patch.object(memory.os, "cpu_count", return_value=28), \
+                patch.object(memory, "_allowed_cpu_count", return_value=10):
+            self.assertEqual(self.plan(parameters=names, free=None),
+                             {"n_threads": 5, "n_threads_batch": 10})
+            small = SimpleNamespace(architecture="qwen35", block_count=32)
+            self.assertEqual(memory.placement_options(MODEL, small, None, 32768, names[:1]),
+                             {"n_threads": 5})
+            self.assertEqual(self.plan(parameters=names[1:], free=24000), {"n_threads_batch": 10})
+            self.assertEqual(self.plan(parameters=(), free=None), {})
+            for arch in ("qwen35", "qwen4exp"):
+                original = self.plan(arch=arch)
+                limited = self.plan(arch=arch, parameters=names + ("use_mmap", "n_cpu_moe"))
+                self.assertEqual(limited, dict(original, n_threads=5, n_threads_batch=10))
+
+    def test_affinity_fallback_and_single_cpu(self):
+        params = ("n_threads", "n_threads_batch")
+        with patch.object(memory.os, "cpu_count", return_value=8):
+            for allowed in (None, 0, -1, 8, 16):
+                with self.subTest(allowed=allowed), patch.object(memory, "_allowed_cpu_count", return_value=allowed):
+                    self.assertEqual(self.plan(parameters=params, free=None), {})
+            with patch.object(memory, "_allowed_cpu_count", return_value=1):
+                self.assertEqual(self.plan(parameters=params, free=None), {"n_threads": 1, "n_threads_batch": 1})
+            with patch.object(memory.os, "sched_getaffinity", side_effect=PermissionError(), create=True):
+                self.assertEqual(self.plan(parameters=params, free=None), {})
+            with patch.object(memory.os, "sched_getaffinity", return_value={0, 2, 4, 6}, create=True):
+                self.assertEqual(self.plan(parameters=params, free=None), {"n_threads": 2, "n_threads_batch": 4})
+
     def test_budget_scales_with_memory_context_and_projector(self):
         dense = self.plan()
         self.assertTrue(dense["use_mmap"])

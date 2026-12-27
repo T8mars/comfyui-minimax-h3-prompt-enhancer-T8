@@ -339,6 +339,34 @@ class FilmWorkflowTests(unittest.TestCase):
         )[0]["content"]
         self.assertIn("CHARACTER PERFORMANCE BIBLES for Seedance 2.0", seedance_messages)
 
+    def test_shared_provider_node_keeps_nested_local_models_without_loading(self):
+        provider = sys.modules[f"{SPEC.name}.provider_config"]
+        config = package.T8LLMProviderConfig.execute(
+            provider=provider.PROVIDER_LOCAL,
+            local_model="nested/writer.gguf",
+            local_mmproj="clip_vision/mmproj-writer.gguf",
+            local_context_size=8192,
+            local_max_tokens=1024,
+        )[0]
+        self.assertEqual(config["schema_version"], provider.PROVIDER_CONFIG_SCHEMA)
+        self.assertEqual(config["provider"], provider.PROVIDER_LOCAL)
+        self.assertEqual(config["local_model"], "nested/writer.gguf")
+        self.assertEqual(config["local_mmproj"], "clip_vision/mmproj-writer.gguf")
+        self.assertEqual((config["local_context_size"], config["local_max_tokens"]), (8192, 1024))
+        self.assertNotIn("api_key", config)
+
+    def test_character_stack_node_outputs_agree_with_wired_characters(self):
+        first = film.T8CharacterPerformanceBible.execute("Mira", "Return the key", "The gate is locked")[0]
+        second = film.T8CharacterPerformanceBible.execute("Lin", "Unlock the gate", "The key is gone")[0]
+        outputs = film.T8CharacterPerformanceBibleStack.execute(
+            character_performance_bibles={"character_performance_bible_0": first, "character_performance_bible_1": second}
+        )
+        self.assertEqual(outputs[0]["schema_version"], film.CHARACTER_PERFORMANCE_SET_SCHEMA)
+        self.assertEqual([item["character_id"] for item in outputs[0]["characters"]], ["Mira", "Lin"])
+        self.assertIn("Mira", outputs[1])
+        self.assertIn("Lin", outputs[1])
+        self.assertEqual(json.loads(outputs[2]), outputs[0])
+
     def test_character_bible_stack_keeps_characters_separate(self):
         first = performance_bible()
         second = film.build_character_performance_bible(
@@ -465,6 +493,39 @@ class FilmWorkflowTests(unittest.TestCase):
         self.assertIn("unexpected_top_level_keys", status["validation_error_codes"])
         self.assertFalse(status["downstream_blocked"])
         self.assertIsNone(result.block_execution)
+
+    def test_empty_storyboard_global_text_keeps_concept_and_failure_signal(self):
+        for value in ("", "   ", ["not a string"], {"output": "wrong shape"}):
+            with self.subTest(value=value), patch.object(
+                creative, "_run_completion", return_value=completion({"global_prompt": value, "shots": []})
+            ) as run:
+                result = creative.T8StoryboardPack.execute("雨后列车")
+                self.assertEqual(result[0], "雨后列车")
+                report = json.loads(result[1])
+                self.assertEqual(report["global_prompt_source"], "input_concept")
+                self.assertIn("global_prompt_missing", {e["code"] for e in report["validation_errors"]})
+                self.assertFalse(report["contract_valid"])
+                self.assertIsNone(result.block_execution)
+                self.assertIn("nonempty standalone string", run.call_args.kwargs["system"])
+                run.assert_called_once()
+        with patch.object(creative, "_run_completion", return_value=completion({"global_prompt": "", "shots": []})):
+            blocked = creative.T8StoryboardPack.execute("雨后列车", contract_failure_policy=creative.CONTRACT_FAILURE_BLOCK)
+        self.assertTrue(blocked.block_execution)
+
+    def test_empty_continuity_brief_is_not_passed_downstream_as_blank_or_dict(self):
+        for value in ("", {"not": "text"}):
+            with self.subTest(value=value), patch.object(
+                creative, "_run_completion", return_value=completion(
+                    {"global_continuity_brief": value, "segments": [], "handoffs": []}
+                )
+            ) as run:
+                result = creative.T8LongFormPlanner.execute("石桥与薄雾", total_duration_seconds=5, segment_duration_seconds=5)
+                self.assertEqual(result[0], "石桥与薄雾")
+                report = json.loads(result[3])
+                self.assertEqual(report["global_continuity_brief_source"], "input_concept")
+                self.assertIn("global_continuity_brief_missing", {e["code"] for e in report["validation_errors"]})
+                self.assertFalse(report["contract_valid"])
+                run.assert_called_once()
 
     def test_longform_rejects_wrong_structured_top_level_and_reports_keys(self):
         payload = {"plan": [], "global_continuity_brief": "wrong alias"}

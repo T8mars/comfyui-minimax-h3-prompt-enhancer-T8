@@ -24,7 +24,7 @@ GGUF_SUFFIX = ".gguf"
 _CATALOG_LOCK = threading.RLock()
 _CATALOG_CACHE: tuple[
     float, tuple["GGUFModelInfo", ...], tuple[tuple[Path, bool], ...],
-    dict[Path, tuple[int, ...] | None],
+    dict[Path, tuple[object, ...] | None],
 ] | None = None
 _CATALOG_TTL_SECONDS = 10.0
 _MAX_METADATA_STRING_BYTES = 16 * 1024 * 1024
@@ -464,16 +464,24 @@ def _root_namespace(root: Path, *, direct: bool = False) -> str:
     return hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
 
 
-def _catalog_stamp(path: Path, *, candidate: bool = True) -> tuple[int, ...] | None:
+def _catalog_stamp(path: Path) -> tuple[object, ...] | None:
     try:
         info = path.stat()
     except OSError:
         return None
     if stat.S_ISDIR(info.st_mode):
-        return info.st_dev, info.st_ino, info.st_mtime_ns
-    # In-place downloads do not change directory entries. Watch GGUFs
-    # (including empty placeholders) and verified suffixless blobs only.
-    if stat.S_ISREG(info.st_mode) and (candidate or path.suffix.casefold() == GGUF_SUFFIX):
+        # Rapid additions on Windows and timestamp-preserving sync can
+        # leave a directory's mtime unchanged. Compare direct names too:
+        # an extra mmproj must invalidate AUTO even in an empty subfolder.
+        try:
+            with os.scandir(path) as entries:
+                names = frozenset(entry.name for entry in entries)
+        except OSError:
+            names = None
+        return info.st_dev, info.st_ino, info.st_mtime_ns, names
+    # Downloads may complete in-place under a .gguf or extensionless
+    # filename. Watch candidates before they have a usable GGUF header.
+    if stat.S_ISREG(info.st_mode) and path.suffix.casefold() in ("", GGUF_SUFFIX):
         return info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns, info.st_size
     return None
 
@@ -497,7 +505,7 @@ def scan_gguf_catalog(*, refresh: bool = False) -> tuple[GGUFModelInfo, ...]:
         seen_paths: set[Path] = set()
         # A newly installed second source pair can make AUTO ambiguous even
         # while every old file exists. Watch directory entries (including
-        # empty subfolders) without rewalking all files on a cache hit.
+        # empty subfolders) without re-reading model metadata on a cache hit.
         stamps = {root: _catalog_stamp(root) for root, _ in roots}
         # Both runtimes resolve bare filenames from Qwen3.8 first. Reserve
         # those identifiers regardless of rglob order and root priority.
@@ -514,8 +522,10 @@ def scan_gguf_catalog(*, refresh: bool = False) -> tuple[GGUFModelInfo, ...]:
                 paths = root.rglob("*")
                 for path in paths:
                     candidate = _is_supported_gguf_entry(path)
-                    stamp = _catalog_stamp(path, candidate=candidate)
-                    if stamp is not None:
+                    stamp = _catalog_stamp(path)
+                    # Keep a missing stamp for an unresolved model symlink.
+                    # Its external target can appear without touching this tree.
+                    if stamp is not None or path.suffix.casefold() in ("", GGUF_SUFFIX):
                         stamps[path] = stamp
                     if not candidate:
                         continue

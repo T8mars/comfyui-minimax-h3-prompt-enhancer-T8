@@ -124,7 +124,8 @@ def configure_qwen3_text(llm: Any) -> dict[str, Any]:
 
     # Qwen3.8 also injects an xhigh system instruction unless the switch is
     # false. Close the block in the model's own template before sampling.
-    if "enable_thinking" in template:
+    active = re.sub(r"{#.*?#}", "", template, flags=re.S)
+    if re.search(r"\benable_thinking\b", active):
         try:
             _set_text_handler(llm, template, {"enable_thinking": False, "preserve_thinking": False},
                               include_eot=True)
@@ -133,14 +134,18 @@ def configure_qwen3_text(llm: Any) -> dict[str, Any]:
         else:
             return {}
 
-    # Never force an extra closing token after a successfully closed prefill.
-    if "<think>" not in template.rsplit("add_generation_prompt", 1)[-1]:
+    # Only an open assistant prefill needs a forced closing token. Some
+    # qwen35 templates hard-code a complete, empty block without a switch.
+    suffix = active.rsplit("add_generation_prompt", 1)[-1]
+    if suffix.rfind("<think>") <= suffix.rfind("</think>"):
         return {}
     try:
         params = inspect.signature(llm.create_chat_completion).parameters
     except (TypeError, ValueError):
         return {}
-    if "reasoning_budget" in params and "reasoning_start_in_prompt" in params:
+    keyword_kinds = (inspect.Parameter.KEYWORD_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    controls = ("reasoning_budget", "reasoning_start_in_prompt")
+    if all(k in params and params[k].kind in keyword_kinds for k in controls):
         return {"reasoning_budget": 0, "reasoning_start_in_prompt": True}
     return {}
 
@@ -163,7 +168,26 @@ def _set_text_handler(
 
     def token_text(token: int) -> str:
         return llm.detokenize([token], special=True).decode("utf-8", errors="replace") if token >= 0 else ""
+
+    # Keep the wheel's native token substitutions when replacing just the
+    # thinking controls. Older formatters do not expose special_tokens_map.
+    extra = {}
+    names = ("eot", "sep", "nl", "pad", "mask")
+    if any(f"{name}_token" in template for name in names):
+        try:
+            supported = "special_tokens_map" in inspect.signature(Jinja2ChatFormatter).parameters
+        except (TypeError, ValueError):
+            supported = False
+        if supported:
+            tokens = {}
+            for name in names:
+                getter = getattr(llm, f"token_{name}", None)
+                if f"{name}_token" in template and callable(getter):
+                    value = token_text(getter())
+                    if value:
+                        tokens[f"{name}_token"] = value
+            extra["special_tokens_map"] = tokens
     llm.chat_handler = Jinja2ChatFormatter(
         template=prefix + template, eos_token=token_text(eos), bos_token=token_text(bos),
-        stop_token_ids=stops,
+        stop_token_ids=stops, **extra,
     ).to_chat_handler()

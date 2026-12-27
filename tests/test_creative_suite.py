@@ -87,6 +87,154 @@ class SequenceSession(FakeSession):
 
 
 class CreativeSuiteTests(unittest.TestCase):
+    def test_empty_candidate_before_valid_text_never_breaks_selection_or_indices(self):
+        payload = {"candidates": [{"prompt": None}, {"prompt": "海上白帆"}, "屋顶远景"]}
+        with patch.object(creative, "_run_completion", return_value=completion(payload)) as send:
+            result = creative.T8CreativeCandidateLab.execute("海边", candidate_count="2")
+        self.assertEqual(send.call_count, 1)
+        self.assertEqual(result[2:4], ("海上白帆", "屋顶远景"))
+        rows = json.loads(result[0])["candidates"]
+        self.assertEqual([x["candidate_index"] for x in rows], [1, 2])
+        for i in (1, 2):
+            self.assertEqual(creative.T8CreativeCandidateSelector.execute(result[0], i)[0], result[i + 1])
+
+    def test_music_indices_match_selector_after_empty_entry_and_output_alias(self):
+        for i, field in enumerate(("lyrics", "caption")):
+            payload = {"candidates": [{field: None}, {field: "  ", "output": "first"}, {field: "second"}]}
+            with self.subTest(field=field), patch.object(creative, "_run_completion", return_value=completion(payload)):
+                result = creative.T8MusicCreativeLab.execute(creative.MUSIC_LAB_MODES[i], "列车", candidate_count="2")
+                self.assertEqual(result[0], "first")
+                rows = json.loads(result[1])["candidates"]
+                self.assertEqual([x["candidate_index"] for x in rows], [1, 2])
+                for row in rows:
+                    selected = creative.T8CreativeCandidateSelector.execute(result[1], row["candidate_index"])
+                    self.assertEqual(selected[0], row[field])
+
+    def test_music_edit_does_not_replace_lyrics_with_empty_or_broken_json(self):
+        original = "[Verse]\n海上白帆"
+        for response in ({"candidates": [], "warnings": ["no changes"]},
+                         {"candidates": [{"lyrics": None}]}, '{"candidates":[{"lyrics":'):
+            with self.subTest(response=response), patch.object(
+                creative, "_run_completion", return_value=completion(response)
+            ) as send:
+                result = creative.T8MusicCreativeLab.execute(
+                    creative.MUSIC_LAB_MODES[2], "海边", source_lyrics=original, edit_request="保留原文")
+                self.assertEqual(send.call_count, 1)
+                self.assertEqual((result[0], result[4]), (original, ""))
+                self.assertEqual(json.loads(result[3])["fallback"], "source_lyrics")
+
+    def test_single_music_result_and_plain_text_are_not_lost(self):
+        for i, field, value in ((0, "lyrics", "[Chorus]\n灯火"), (1, "caption", "### Arrangement\nPiano")):
+            for payload in ({field: value}, value):
+                with self.subTest(field=field, payload=payload), patch.object(
+                    creative, "_run_completion", return_value=completion(payload)
+                ):
+                    result = creative.T8MusicCreativeLab.execute(creative.MUSIC_LAB_MODES[i], "海边")
+                    self.assertEqual(result[0], value)
+                    if isinstance(payload, dict):
+                        self.assertEqual(creative.T8CreativeCandidateSelector.execute(result[1])[0], value)
+
+    def test_empty_music_envelope_cannot_be_forwarded_as_a_song(self):
+        with patch.object(creative, "_run_completion", return_value=completion({"candidates": []})):
+            with self.assertRaisesRegex(creative.CreativeSuiteError, "lyrics"):
+                creative.T8MusicCreativeLab.execute(music_idea="海边")
+            result = creative.T8MusicCreativeLab.execute(
+                creative.MUSIC_LAB_MODES[1], "海边", source_lyrics="不输出这段", source_caption="Piano")
+            self.assertEqual(result[0], "Piano")
+            self.assertEqual(json.loads(result[3])["fallback"], "source_caption")
+
+    def test_music_envelopes_do_not_confuse_inline_json_or_section_tags(self):
+        source = "[Verse]\n水面星光"
+        literal = '[Verse]\n标牌上的 {"color": "blue"} 还在'
+        for raw, expected in (
+            ('{\n  "candidates": [\n   {"lyrics":', source),
+            ('\ufeff{"candidates":[]}', source),
+            ('[]', source),
+            ('[{"lyrics":"[Verse]\\n白帆远去"}]', "[Verse]\n白帆远去"),
+            (literal, literal),
+        ):
+            with self.subTest(raw=raw), patch.object(creative, "_run_completion", return_value=completion(raw)):
+                result = creative.T8MusicCreativeLab.execute(
+                    creative.MUSIC_LAB_MODES[2], "海边", source_lyrics=source, edit_request="只动最后一行")
+                self.assertEqual(result[0], expected)
+
+    def test_creative_list_and_untouched_inline_literal(self):
+        for raw, expected in (
+            ('[]', '雨后'),
+            ('[{"prompt":"灯火"},{"prompt":"云霞"}]', '灯火'),
+            ('画面里的 {"color": "blue"} 不变', '画面里的 {"color": "blue"} 不变'),
+        ):
+            with self.subTest(raw=raw), patch.object(creative, "_run_completion", return_value=completion(raw)):
+                result = creative.T8CreativeCandidateLab.execute("雨后", candidate_count="2")
+                self.assertEqual(result[2], expected)
+                self.assertEqual(creative.T8CreativeCandidateSelector.execute(result[0])[0], expected)
+
+    def test_broken_note_brackets_do_not_leak_a_candidates_envelope(self):
+        # Two different one-bracket omissions from the local 9B checkpoint.
+        raw = (r'{"candidates":[{"prompt":"镜头一：显示 \"risks\": 字样","risks":["a","b"},'
+               r'{"prompt":"镜头二","risks":"c","d"]}],"comparison":"保留两种方向"}')
+        with patch.object(creative, "_run_completion", return_value=completion(raw)) as complete:
+            result = creative.T8CreativeCandidateLab.execute("列车", candidate_count="2")
+        complete.assert_called_once()
+        self.assertEqual(result[2:6], ('镜头一：显示 "risks": 字样', "镜头二", "", ""))
+        rows = json.loads(result[0])["candidates"]
+        self.assertEqual([r["risks"] for r in rows], [["a", "b"], ["c", "d"]])
+        self.assertEqual(creative.T8CreativeCandidateSelector.execute(result[0], 2)[0], "镜头二")
+
+    def test_partial_envelope_is_not_an_executable_prompt_and_plain_text_survives(self):
+        for value, expected in [('{"candidates":[{"prompt":', "列车"), ("雾中远景", "雾中远景")]:
+            with self.subTest(value=value), patch.object(creative, "_run_completion", return_value=completion(value)):
+                result = creative.T8CreativeCandidateLab.execute("列车", candidate_count="2")
+                self.assertEqual(result[2], expected)
+                self.assertFalse(json.loads(result[0])["structured_response"])
+
+    def test_missing_selected_prompt_never_becomes_none_or_dict_text(self):
+        for bad in (None, {}, {"prompt": None}, {"prompt": {"debug": "unrelated"}}):
+            with self.subTest(bad=bad), self.assertRaises(creative.CreativeSuiteError):
+                creative.T8CreativeCandidateSelector.execute(json.dumps({"candidates": [bad]}))
+
+    def test_music_section_maps_are_song_text_in_selected_and_json_outputs(self):
+        for i, key, sections, expected in (
+            (0, "lyrics", {"Verse": ["第一行", "第二行"], "[Chorus]": "回声"},
+             "[Verse]\n第一行\n第二行\n\n[Chorus]\n回声"),
+            (1, "caption", {"global_metadata": "A", "Vocal Details": "B", "### Arrangement": "C"},
+             "### Global Metadata\nA\n\n### Vocal Details\nB\n\n### Arrangement\nC"),
+        ):
+            payload = {"candidates": [{key: sections}, {key: "已经排好的内容\n第二行"}]}
+            with self.subTest(i=i), patch.object(creative, "_run_completion", return_value=completion(payload)) as run:
+                output = creative.T8MusicCreativeLab.execute(operation=creative.MUSIC_LAB_MODES[i],
+                                                            music_idea="雨后", candidate_count="2")
+                run.assert_called_once()
+                self.assertEqual(output[0], expected)
+                rows = json.loads(output[1])["candidates"]
+                self.assertEqual([r[key] for r in rows], [expected, "已经排好的内容\n第二行"])
+
+    def test_ordered_sections_retain_chorus_reprises_and_select_the_other_song(self):
+        payload = {"candidates": [{"lyrics": [
+            {"section": "Chorus", "lines": "第一遍"},
+            {"section": "Verse", "lines": "桥下"},
+            {"section": "Chorus", "lines": "第二遍"},
+        ]}, {"lyrics": "[Verse]\n第二首"}]}
+        with patch.object(creative, "_run_completion", return_value=completion(payload)):
+            output = creative.T8MusicCreativeLab.execute(music_idea="两首歌", candidate_count="2")
+        self.assertEqual(output[0], "[Chorus]\n第一遍\n\n[Verse]\n桥下\n\n[Chorus]\n第二遍")
+        self.assertEqual(creative.T8CreativeCandidateSelector.execute(output[1], 2)[0], "[Verse]\n第二首")
+
+    def test_local_candidate_grammar_and_no_cloud_format_override(self):
+        for count, field in ((4, "prompt"), (2, "lyrics"), (3, "caption")):
+            fmt = creative.candidate_format(count, field)
+            rows = fmt["schema"]["properties"]["candidates"]
+            self.assertEqual((rows["minItems"], rows["maxItems"]), (count, count))
+            self.assertEqual(rows["items"]["properties"][field]["type"],
+                             {"lyrics": "array", "prompt": "string", "caption": "object"}[field])
+            self.assertIn(field, rows["items"]["required"])
+        fake = FakeSession('{"ok": true}')
+        creative._run_completion(system="system", user="user", api_key="local-stub-key",
+                                 provider_config=None, rewrite_mode="balanced", seed=1, session=fake,
+                                 local_candidates=(3, "caption"))
+        self.assertEqual(len(fake.requests), 1)
+        self.assertNotIn("response_format", fake.requests[0][1]["json"])
+
     def test_paid_acceptance_fixture_is_redacted_and_complete(self):
         path = ROOT / "tests" / "fixtures" / "creative_suite_paid_acceptance_2026-08-28.json"
         source = path.read_text(encoding="utf-8")

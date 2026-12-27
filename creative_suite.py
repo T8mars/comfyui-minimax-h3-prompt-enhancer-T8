@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from .strata_provider import strata_execution, is_strata_mode
 from .strata_media import build_strata_media_parts
+from .creative_candidates import CANDIDATE_HINTS, candidate_format, candidate_payload, music_text, prompt_text
 
 import difflib
 import json
@@ -256,6 +257,7 @@ def _run_completion(
     media_plan: list[dict[str, Any]] | None = None,
     session: requests.Session | None = None,
     max_output_tokens: int = 3072,
+    local_candidates: tuple[int, str] | None = None,
 ) -> CompletionResult:
     if rewrite_mode not in REWRITE_MODES:
         raise CreativeSuiteError(f"Unsupported rewrite mode: {rewrite_mode}")
@@ -276,6 +278,12 @@ def _run_completion(
                 local_unload_policy=values["local_unload_policy"],
                 local_comfy_memory_policy=values["local_comfy_memory_policy"],
             )
+            local_format = None
+            if local_candidates:
+                local_format = candidate_format(*local_candidates)
+                hint = CANDIDATE_HINTS.get(local_candidates[1])
+                if local_format and hint:
+                    system += "\n" + hint
             text_messages = _messages(system, user)
             media_parts: list[dict[str, Any]] = []
             if media_plan:
@@ -301,6 +309,7 @@ def _run_completion(
                     _messages(system, user, media_parts),
                     temperature=h3.MODE_TEMPERATURES[rewrite_mode],
                     seed=int(seed),
+                    **({"response_format": local_format} if local_format is not None else {}),
                 )
             return CompletionResult(text=text, provider="Local llama.cpp GGUF")
         except LocalQwenProviderError as error:
@@ -748,7 +757,7 @@ def _longform_contract_errors(
     errors = _exact_top_level_errors(data, ("global_continuity_brief", "segments", "handoffs"))
     if not isinstance(data, Mapping):
         return errors
-    if not str(data.get("global_continuity_brief") or "").strip():
+    if not isinstance(data.get("global_continuity_brief"), str) or not data["global_continuity_brief"].strip():
         errors.append(_contract_error("global_continuity_brief_missing"))
     segments = data.get("segments")
     handoffs = data.get("handoffs")
@@ -810,6 +819,7 @@ def _normalize_plan_response(
     provider: str,
     project_state: Mapping[str, Any] | None = None,
     required_anchors: Sequence[str] = (),
+    concept: str = "",
 ) -> tuple[str, str, str, str]:
     parsed = _extract_json(text)
     data = dict(parsed) if isinstance(parsed, Mapping) else {}
@@ -863,7 +873,11 @@ def _normalize_plan_response(
         "known_invalidated_stages": state.get("invalidated_stages", []),
         "unparsed_response": "" if structured else text,
     }
-    global_brief = str(data.get("global_continuity_brief") or (text if not data else "")).strip()
+    global_brief = data.get("global_continuity_brief", text if parsed is None else "")
+    if not isinstance(global_brief, str) or not global_brief.strip():
+        global_brief = concept
+        report["global_continuity_brief_source"] = "input_concept"
+    global_brief = global_brief.strip()
     h3_payload = {
         **report,
         "segments": [
@@ -967,6 +981,7 @@ For every segment preserve identity, costume, props, spatial direction, lighting
 H3 variants use concrete shot timing, visual action, camera, dialogue/sound, overall soundscape and non-diegetic music appropriate to the selected H3 mode. Seedance variants use natural model-ready Chinese or English, @素材N references only when supplied, explicit temporal order, controllable action and continuity without fabricated frame-accurate certainty. Keep every native segment prompt concise (at most 360 Chinese characters or 220 English words) while retaining its full executable event chain.
 When a film-project state is connected, its world rules, costs/limits, knowledge gaps, authoritative inputs, and invalidated-stage list are exact constraints. Missing facts remain unknown. Never silently repair an upstream stage or treat a stale downstream result as confirmed. For every segment, state only the applicable world-rule checks, who knows or does not know the relevant facts, and any downstream status inherited from the connected state.
 Every required_literal_anchor in the connected film-project state must appear at least once verbatim in the returned segment prompts or structural fields. Do not translate, abbreviate, or synonym-substitute those anchors.
+Write global_continuity_brief as a nonempty string of shared visual and sound constraints, not an object.
 Return exactly one JSON object. These top-level keys cannot be renamed: {"global_continuity_brief":"","segments":[{"segment_index":1,"start_state":"","end_state":"","continuity_anchors":[],"media_bindings":[],"world_rule_checks":[],"knowledge_state":{},"downstream_status":[],"h3_prompt":"","seedance20_prompt":""}],"handoffs":[]}. Every deterministic schedule item gets exactly one matching segment. Keep non-prompt scalar fields within 32 Chinese characters or 20 English words; each array has at most 3 compact items. Do not add commentary or Markdown fences."""
         user = "\n".join([
             f"Output language: {output_language}",
@@ -995,6 +1010,7 @@ Return exactly one JSON object. These top-level keys cannot be renamed: {"global
             result.provider,
             project_state,
             _required_literal_anchors(project_state, anchors),
+            concept=concept,
         )
         report = json.loads(outputs[3])
         block_message = _contract_block_message(report, contract_failure_policy)
@@ -1178,14 +1194,18 @@ def _local_candidate_scores(prompt: str) -> dict[str, int]:
     }
 
 
-def _normalize_candidates(text: str, count: int, provider: str) -> tuple[dict[str, Any], list[str]]:
-    parsed = _extract_json(text)
-    data = dict(parsed) if isinstance(parsed, Mapping) else {}
+def _normalize_candidates(text: str, count: int, provider: str, concept: str = "") -> tuple[dict[str, Any], list[str]]:
+    data, wrapped = candidate_payload(FENCE_RE.sub("", text.strip()), _extract_json)
     candidates = data.get("candidates") if isinstance(data.get("candidates"), list) else []
     normalized = []
-    for index, item in enumerate(candidates[:count], 1):
+    for item in candidates:
+        if len(normalized) >= count:
+            break
+        prompt = prompt_text(item)
+        if not prompt:
+            continue
+        index = len(normalized) + 1
         if isinstance(item, Mapping):
-            prompt = str(item.get("prompt") or item.get("concept") or item.get("output") or "").strip()
             normalized.append({
                 "candidate_index": index,
                 "name": str(item.get("name") or f"方向 {index}"),
@@ -1195,7 +1215,7 @@ def _normalize_candidates(text: str, count: int, provider: str) -> tuple[dict[st
                 "risks": item.get("risks", []),
                 "soft_scores": _local_candidate_scores(prompt),
             })
-        elif str(item).strip():
+        else:
             normalized.append({
                 "candidate_index": index,
                 "name": f"方向 {index}",
@@ -1204,13 +1224,16 @@ def _normalize_candidates(text: str, count: int, provider: str) -> tuple[dict[st
                 "strengths": [], "risks": [], "soft_scores": _local_candidate_scores(str(item).strip()),
             })
     if not normalized:
+        data = {}
+        fallback = concept if wrapped else text.strip()
+        warning = "候选结构不完整，已保留原始创意。" if wrapped else "上游未返回结构化候选，已保留非空原文。"
         normalized = [{
             "candidate_index": 1,
             "name": "上游原始方案",
             "creative_axis": "unparsed",
-            "prompt": text.strip(),
-            "strengths": [], "risks": ["上游未返回结构化候选，已保留非空原文。"],
-            "soft_scores": _local_candidate_scores(text.strip()),
+            "prompt": fallback,
+            "strengths": [], "risks": [warning],
+            "soft_scores": _local_candidate_scores(fallback),
         }]
     payload = {
         "schema_version": CREATIVE_SUITE_SCHEMA,
@@ -1298,8 +1321,9 @@ Return compact JSON only: {\"candidates\":[{\"name\":\"\",\"creative_axis\":\"\"
             system=system, user=user, api_key=api_key, provider_config=provider_config,
             rewrite_mode=rewrite_mode, seed=seed,
             max_output_tokens=1536,
+            local_candidates=(count, "prompt"),
         )
-        payload, prompts = _normalize_candidates(result.text, count, result.provider)
+        payload, prompts = _normalize_candidates(result.text, count, result.provider, concept)
         slots = (prompts + [""] * 4)[:4]
         comparison = {
             "comparison": payload["comparison"],
@@ -1335,7 +1359,7 @@ class T8CreativeCandidateSelector(io.ComfyNode):
         if index < 0 or index >= len(candidates):
             raise CreativeSuiteError(f"候选序号超出范围；当前只有 {len(candidates)} 项。")
         item = candidates[index]
-        output = str(item.get("prompt") if isinstance(item, Mapping) else item).strip()
+        output = prompt_text(item)
         if not output:
             raise CreativeSuiteError("选中的候选内容为空。")
         return io.NodeOutput(output)
@@ -1455,7 +1479,7 @@ def _storyboard_contract_errors(
     errors = _exact_top_level_errors(data, ("global_prompt", "shots"))
     if not isinstance(data, Mapping):
         return errors
-    if not str(data.get("global_prompt") or "").strip():
+    if not isinstance(data.get("global_prompt"), str) or not data["global_prompt"].strip():
         errors.append(_contract_error("global_prompt_missing"))
     shots = data.get("shots")
     if not isinstance(shots, list):
@@ -1654,6 +1678,7 @@ class T8StoryboardPack(io.ComfyNode):
         system = """You are a storyboard delivery director. Build an executable creative pack, not a production claim. Respect identity locks, reference roles, exact dialogue/lyrics/visible text, and the requested duration.
 Each shot must have index, start_seconds, end_seconds, purpose, composition, subject_action, camera, continuity, media_bindings, dialogue_or_text, sound, keyframe_prompt, transition_in, transition_out, causal_link, value_before, value_after, scene_necessity, setup_elements, and payoff_elements. For the first shot, causal_link states the user-supplied initial condition; later shots state the concrete preceding cause. value_before/value_after describe the visible dramatic value change. scene_necessity states what user-supplied story function would break if the shot were removed. setup_elements and payoff_elements are arrays and must reuse exact compact names so the node can match them locally. Use empty arrays when none exist. These are structural analysis fields, not permission to add story facts. When multiple character bibles are connected, also return character_performance_beats as a per-character array and never merge one character's tactic or cues into another character.
 When one user-supplied object, action, or fact is introduced and later paid off, select its shortest exact user phrase and copy that identical label into both setup_elements and payoff_elements; do not append different verbs or qualifiers to either label. Keep fields compact and do not repeat the global prompt. Keyframe prompts describe still images and must not include impossible temporal actions. Do not invent @素材 labels absent from the connected role map. A connected film-project state is authoritative: missing material remains unknown, invalidated stages remain stale, and no upstream stage may be silently repaired. Every required_literal_anchor in that state must appear at least once verbatim in returned fields.
+Write global_prompt as a nonempty standalone string describing the shared subject, setting, motion and sound across the shots. Do not copy the empty schema placeholder.
 Return exactly one JSON object with global_prompt and shots only. The top-level keys cannot be renamed: {"global_prompt":"","shots":[{"index":1,"start_seconds":0,"end_seconds":0,"purpose":"","composition":"","subject_action":"","camera":"","continuity":"","media_bindings":[],"dialogue_or_text":"","sound":"","keyframe_prompt":"","transition_in":"","transition_out":"","causal_link":"","value_before":"","value_after":"","scene_necessity":"","setup_elements":[],"payoff_elements":[],"dramatic_trigger":"","reception_beat":"","primary_performance_beat":"","observable_cues":[],"gaze_target":"","speech_span":"","state_transition_strategy":"","performance_risks":[],"character_performance_beats":[{"character_id":"","primary_tactic":"","observable_cues":[],"gaze_target":"","state_transition":""}]}]}. Return exactly the requested shot count when fixed. Never use storyboard, shot_list, scenes, or any other alias for shots. Except keyframe_prompt (80 Chinese characters / 50 English words), keep scalar shot fields within 28 Chinese characters / 18 English words and arrays within 3 compact items. Do not repeat keyframe or transition tables at the top level. Do not add commentary or Markdown fences."""
         if performance_contract:
             system += "\n\n" + performance_contract
@@ -1686,7 +1711,7 @@ Return exactly one JSON object with global_prompt and shots only. The top-level 
             performance_bibles=performance_bibles,
         )
         structured = not validation_errors
-        global_prompt = str(data.get("global_prompt") or (result.text if not data else "")).strip()
+        global_prompt = data.get("global_prompt", result.text if parsed is None else "")
         shots = normalize_storyboard_narrative_fields(normalize_storyboard_performance_fields(
             data.get("shots", []) if isinstance(data.get("shots"), list) else []
         ))
@@ -1728,6 +1753,12 @@ Return exactly one JSON object with global_prompt and shots only. The top-level 
                 "received_item_count": len(shots),
                 "project_revision": project_state.get("revision"),
                 "known_invalidated_stages": project_state.get("invalidated_stages", [])}
+        # Preserve the user's concept on the warning path; validation and
+        # optional blocking still reflect the original, incomplete response.
+        if not isinstance(global_prompt, str) or not global_prompt.strip():
+            global_prompt = concept
+            meta["global_prompt_source"] = "input_concept"
+        global_prompt = global_prompt.strip()
         block_message = _contract_block_message(meta, contract_failure_policy)
         return io.NodeOutput(
             global_prompt,
@@ -2064,17 +2095,23 @@ class T8MusicCreativeLab(io.ComfyNode):
             system=system, user=user, api_key=api_key, provider_config=provider_config,
             rewrite_mode=rewrite_mode, seed=seed,
             max_output_tokens=(1536 if operation in MUSIC_LAB_MODES[:3] else 1024),
+            local_candidates=((count, "caption" if operation == MUSIC_LAB_MODES[1] else "lyrics")
+                              if operation in MUSIC_LAB_MODES[:2] else None),
         )
-        parsed = _extract_json(result.text)
-        data = dict(parsed) if isinstance(parsed, Mapping) else {}
+        data, wrapped = candidate_payload(FENCE_RE.sub("", result.text.strip()), _extract_json)
         raw_candidates = data.get("candidates") if isinstance(data.get("candidates"), list) else []
         candidates = []
         field = "caption" if operation == MUSIC_LAB_MODES[1] else "lyrics"
-        for index, item in enumerate(raw_candidates[:count], 1):
+        if not raw_candidates and field in data:
+            raw_candidates = [data]
+        for item in raw_candidates:
+            if len(candidates) >= count:
+                break
             if not isinstance(item, Mapping):
                 continue
-            output = str(item.get(field) or item.get("output") or "").strip()
+            output = music_text(item.get(field), field) or music_text(item.get("output"), field)
             if output:
+                index = len(candidates) + 1
                 candidates.append({
                     "candidate_index": index,
                     "name": str(item.get("name") or f"候选 {index}"),
@@ -2083,12 +2120,19 @@ class T8MusicCreativeLab(io.ComfyNode):
                     "creative_axis": str(item.get("creative_axis") or ""),
                     "soft_qa": item.get("soft_qa", {}),
                 })
+        fallback = ""
         if operation == MUSIC_LAB_MODES[3]:
             selected = lyrics
         elif candidates:
-            selected = str(candidates[0][field])
+            selected = candidates[0][field]
         else:
             selected = result.text.strip()
+            if not selected or wrapped:
+                # A failed edit must not turn the whole response object into lyrics.
+                selected = caption if field == "caption" else lyrics
+                if not selected:
+                    raise CreativeSuiteError(f"音乐候选没有可用的 {field} 内容，未将 JSON 作为正文输出。")
+                fallback = "source_" + field
         target_language = custom if lyrics_language == "Custom" else lyrics_language
         local_qa = _local_lyric_qa(selected if field == "lyrics" else lyrics, target_language)
         qa_report = {
@@ -2100,6 +2144,8 @@ class T8MusicCreativeLab(io.ComfyNode):
             "suggested_edits": data.get("suggested_edits", []),
             "local_text_qa": local_qa,
         }
+        if fallback:
+            qa_report["fallback"] = fallback
         payload = {
             "schema_version": CREATIVE_SUITE_SCHEMA,
             "operation": operation,

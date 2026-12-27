@@ -1963,11 +1963,11 @@ def enhance_prompt(
         raise PromptEnhancerError(str(error)) from error
     task_type = _canonical_task_type(task_type)
 
-    def final_response(text):
+    def final_response(text, *, language_repair=None):
         if relay_config:
             return unwrap_relay_response(text)
         try:
-            return native_h3_response(text, task_type, duration_seconds)
+            return native_h3_response(text, task_type, duration_seconds, language_repair=language_repair)
         except ValueError as error:
             raise PromptEnhancerError(str(error)) from error
 
@@ -2206,7 +2206,7 @@ def enhance_prompt(
                                             color_style_config=color_style_config, creator_style_config=creator_style_config),
                         temperature=0.1,
                         seed=int(seed),
-                    ))
+                    ), language_repair=(response_text, effective_local_language))
                     local_attempts += 1
                 response_text, quality_metrics = h3_quality_result(
                     response_text, mode=quality_mode, messages=messages,
@@ -2359,7 +2359,7 @@ def enhance_prompt(
                 recovery_component=recovery_component,
                 recovery_slot=recovery_slot,
                 temperature_override=0.1,
-            ))
+            ), language_repair=(response_text, effective_cloud_language))
         response_text, _quality_metrics = h3_quality_result(
             response_text, mode=quality_mode, messages=messages,
             complete=lambda correction: final_response(_request_completion(

@@ -1,4 +1,5 @@
 """CPU request contracts only: no LLM compliance or rendered-quality claims."""
+from creative_planner_baseline_projection import allow_global_text_fixes
 from h3_gguf_baseline_projection import historical_bytes
 from h3_recheck_baseline_projection import project_relay_validation
 from visual_style_baseline_projection import without_style_signature, without_style_inputs
@@ -486,6 +487,8 @@ class StoryboardDirectorTests(unittest.TestCase):
         for path in paths:
             if path.endswith((".json", ".js", ".py")):
                 expected = subprocess.check_output(["git", "show", BASELINE + ":" + path], cwd=GIT_ROOT).replace(b"\r\n", b"\n")
+                if path == "creative_suite.py":
+                    expected = allow_global_text_fixes(expected)
                 current = historical_bytes(ROOT, GIT_ROOT, path)
                 if path == "h3_prompt_relay.py":
                     current = project_relay_validation(current)

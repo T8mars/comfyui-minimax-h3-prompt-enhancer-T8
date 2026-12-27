@@ -1,6 +1,6 @@
 import { resolveProviderLink } from "./h3_provider_link.mjs";
 import { alignLinkedWidgets, visitLinkedWidgets, LOCAL_WIDGET_DEFAULTS, syncNamedWidgetSerialization, bindOpenAIProviderPersistence, commitOpenAIProviderState } from "./widget_state.mjs";
-import { newRecoverySlot, RECOVERY_SLOT_PROPERTY } from "./completion_recovery_core.mjs";
+import { ensureAcrossGraphs, ensureWorkflowOwner as bindOwner, RECOVERY_SLOT_PROPERTY } from "./completion_recovery_core.mjs";
 
 export const ID = "MiniMaxH3ImagePromptEnhancerT8";
 export const STATE = "t8_h3_image_widgets_v1";
@@ -19,44 +19,10 @@ const PROVIDER_MODES = { "Seedance NZ": MODES[0], "T8 AI Workshop": MODES[1], "O
 const widget = (node, name) => node.widgets?.find(w => w.name === name);
 const linked = (node, name) => Array.isArray(node.inputs) && node.inputs.some(i => i?.link != null && (i.name === name || i.widget?.name === name));
 
-function graphTree(root) {
-    const graphs = new Set(), pending = [root];
-    while (pending.length) {
-        const graph = pending.pop();
-        if (!graph || graphs.has(graph)) continue;
-        graphs.add(graph);
-        if (graph.subgraphs?.values) pending.push(...graph.subgraphs.values());
-        for (const item of graph._nodes || []) if (item.subgraph) pending.push(item.subgraph);
-    }
-    return graphs;
-}
-
+// Preserve the original H3 Image owner key and public helper imports.
+export { ensureAcrossGraphs };
 export function ensureWorkflowOwner(node, root, ownerProperty = OWNER_PROPERTY) {
-    if (typeof root?.id !== "string" || !root.id || !graphTree(root).has(node.graph)) return;
-    const control = widget(node, "recovery_slot");
-    if (!control) return;
-    node.properties ||= {};
-    if (node.properties[ownerProperty] !== root.id) {
-        // A copied workflow has a new root UUID. Legacy slots without an owner
-        // cannot authenticate their old cached result either: start afresh.
-        node.properties[ownerProperty] = root.id;
-        control.value = newRecoverySlot();
-        node.properties[RECOVERY_SLOT_PROPERTY] = control.value;
-        node.graph?.change?.();
-    }
-}
-
-export function ensureAcrossGraphs(node, root) {
-    const graphs = graphTree(root);
-    if (!graphs.has(node.graph)) return;
-    const control = widget(node, "recovery_slot"), slot = node.properties?.[RECOVERY_SLOT_PROPERTY] || control?.value;
-    if (!control || !slot) return;
-    const duplicate = [...graphs].some(graph => (graph._nodes || []).some(other => other !== node
-        && (other.properties?.[RECOVERY_SLOT_PROPERTY] || widget(other, "recovery_slot")?.value) === slot));
-    if (duplicate) {
-        control.value = newRecoverySlot(); node.properties ||= {};
-        node.properties[RECOVERY_SLOT_PROPERTY] = control.value; node.graph?.change?.();
-    }
+    bindOwner(node, root, ownerProperty);
 }
 
 function fitsImage(name, value) {

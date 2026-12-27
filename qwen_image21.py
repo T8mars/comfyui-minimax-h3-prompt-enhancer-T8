@@ -280,10 +280,12 @@ def _has_reference_slots(
     return any(_REFERENCE_IMAGE_KEY.search(str(key)) for key in (extra_inputs or {}))
 
 
-def _validate_mode(prompt: str, input_mode: str, media_plan: list[dict[str, Any]], ratio: str, max_chars: int, transparent: bool, *, require_prompt: bool = True) -> None:
+def _validate_mode(prompt: str, input_mode: str | None, media_plan: list[dict[str, Any]], ratio: str, max_chars: int, transparent: bool, *, require_prompt: bool = True) -> None:
     if require_prompt and not str(prompt or "").strip():
         raise QwenImage21PromptEnhancerError("prompt is required. Enter the image brief or editing instruction.")
-    if input_mode not in INPUT_MODES:
+    # ComfyUI also validates linked COMBO values as None. Defer only
+    # mode-specific checks; execute() validates the resolved string and media.
+    if input_mode is not None and input_mode not in INPUT_MODES:
         raise QwenImage21PromptEnhancerError(f"Unsupported input_mode: {input_mode}")
     if input_mode == INPUT_MODE_TEXT and media_plan:
         raise QwenImage21PromptEnhancerError("Text-to-image mode must not have reference images; choose Image edit.")

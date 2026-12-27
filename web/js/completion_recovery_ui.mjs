@@ -1,7 +1,9 @@
+import { api } from "../../scripts/api.js";
 import { app } from "../../scripts/app.js";
 import {
     NORMAL_ACTION,
     ensureUniqueSlot,
+    ensureBoundSlot,
     restoreCompletionResult,
 } from "./completion_recovery_core.mjs";
 
@@ -25,7 +27,7 @@ function hideInternalWidget(widget) {
 }
 
 
-export function addCompletionRecoveryButton(node, component, { beforeQueue = null, queuePrompt = (...args) => app.queuePrompt(...args) } = {}) {
+export function addCompletionRecoveryButton(node, component, { workflowScoped = false, beforeQueue = null, queuePrompt = (...args) => app.queuePrompt(...args) } = {}) {
     const slotWidget = node.widgets?.find((widget) => widget.name === "recovery_slot");
     const actionWidget = node.widgets?.find((widget) => widget.name === "recovery_action");
     if (!slotWidget || !actionWidget) return null;
@@ -51,7 +53,7 @@ export function addCompletionRecoveryButton(node, component, { beforeQueue = nul
                     actionWidget,
                     beforeQueue,
                     currentRoot: () => app.rootGraph || app.graph,
-                    fetchFn: (...args) => globalThis.fetch(...args),
+                    fetchFn: (...args) => api.fetchApi(...args),
                     alertFn: (message) => window.alert(message),
                     queuePrompt,
                 });
@@ -62,6 +64,35 @@ export function addCompletionRecoveryButton(node, component, { beforeQueue = nul
         { serialize: false },
     );
     button.serializeValue = () => undefined;
-    node.t8EnsureRecoverySlot = () => ensureUniqueSlot(node, slotWidget);
+    // These legacy serializers deliberately exclude the hidden fields.
+    // Keep both published widget arrays intact; bind only the node properties.
+    const propertyOnly = component === "Seedance20PromptEnhancerT8" || component === "MiniMaxMusic3PromptEnhancerT8";
+    if (workflowScoped || propertyOnly) {
+        node.t8EnsureRecoverySlot = serialized => ensureBoundSlot(node, app.rootGraph || app.graph, serialized);
+        // LiteGraph can configure a clone before it has a graph.
+        const added = node.onAdded;
+        node.onAdded = function () {
+            const result = added?.apply(this, arguments);
+            this.t8EnsureRecoverySlot?.();
+            return result;
+        };
+    } else {
+        node.t8EnsureRecoverySlot = () => ensureUniqueSlot(node, slotWidget);
+    }
+    if (propertyOnly) {
+        const configure = node.onConfigure;
+        node.onConfigure = function () {
+            const result = configure?.apply(this, arguments);
+            actionWidget.value = NORMAL_ACTION;
+            this.t8EnsureRecoverySlot?.();
+            return result;
+        };
+        const serialize = node.onSerialize;
+        node.onSerialize = function (data) {
+            const result = serialize?.apply(this, arguments);
+            this.t8EnsureRecoverySlot?.(data);
+            return result;
+        };
+    }
     return button;
 }

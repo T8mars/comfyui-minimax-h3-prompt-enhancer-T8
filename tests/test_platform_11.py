@@ -295,7 +295,11 @@ class Platform11Tests(unittest.TestCase):
         self.assertIn("恢复上次云端结果（不重新生成）", helper)
         self.assertIn("restoreCompletionResult", helper)
         self.assertIn("t8_completion_recovery_slot", core)
-        self.assertIn("await queuePrompt(0, 1, [String(node.id)])", core)
+        # A subgraph instance is not identified by its template node.id.
+        self.assertIn("target = recoveryTarget(node, root, slot)", core)
+        self.assertIn("encodeURIComponent(target.slot)", core)
+        self.assertIn("await queuePrompt(0, 1, [String(target.id)])", core)
+        self.assertIn("api.fetchApi(", helper)
         self.assertNotIn("/v1/chat/completions", helper + core)
         self.assertNotIn('method: "POST"', helper + core)
         for relative in (

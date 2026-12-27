@@ -10,8 +10,47 @@ export function newRecoverySlot() {
 }
 
 
+// Multiple instances of one LiteGraph subgraph share the actual widget.
+// The execution node, unlike the editor node, has a qualified id (e.g. 10:9).
+// Keep the template slot in the saved workflow and qualify only the request.
+function executionSlot(base, id) {
+    if (!String(id).includes(":")) return base;
+    const qualified = base + ":sg:" + id;
+    // An invalid or too-long locator must never alias another instance.
+    return base && /^[A-Za-z0-9._:-]{8,160}$/.test(qualified) ? qualified : "";
+}
+
+function serializeRecoverySlot(executionNode) {
+    return executionSlot(this.value, executionNode?.id);
+}
+
+export function recoveryTarget(node, root, base) {
+    if (!root || !node.graph || root === node.graph || !Array.isArray(root._nodes)) {
+        return { id: node.id, slot: base };
+    }
+    const paths = [], visiting = new Set();
+    function walk(graph, prefix) {
+        if (visiting.has(graph) || paths.length > 1) return;
+        if (graph === node.graph) {
+            paths.push(prefix + node.id);
+            return;
+        }
+        visiting.add(graph);
+        for (const host of graph._nodes || []) {
+            if (host.subgraph) walk(host.subgraph, prefix + host.id + ":");
+        }
+        visiting.delete(graph);
+    }
+    walk(root, "");
+    if (paths.length !== 1) throw Error("无法确定唯一的子图实例，未请求恢复。 / No unique subgraph instance.");
+    const slot = executionSlot(base, paths[0]);
+    if (!slot) throw Error("子图恢复标识过长或无效。 / Invalid subgraph recovery ID.");
+    return { id: paths[0], slot };
+}
+
 export function ensureUniqueSlot(node, slotWidget) {
     if (!slotWidget) return "";
+    slotWidget.serializeValue = serializeRecoverySlot;
     const saved = node.properties?.[RECOVERY_SLOT_PROPERTY] || slotWidget.value;
     let slot = typeof saved === "string" ? saved.trim() : "";
     const duplicates = (node.graph?._nodes || []).some((other) => {
@@ -30,6 +69,67 @@ export function ensureUniqueSlot(node, slotWidget) {
     node.properties[RECOVERY_SLOT_PROPERTY] = slot;
     if (rotate) node.graph?.change?.();
     return slot;
+}
+
+
+const WORKFLOW_OWNER = "t8_completion_workflow_owner_v1";
+const slotControl = node => node.widgets?.find(w => w.name === "recovery_slot");
+
+function graphTree(root) {
+    const graphs = new Set(), pending = [root];
+    while (pending.length) {
+        const graph = pending.pop();
+        if (!graph || graphs.has(graph)) continue;
+        graphs.add(graph);
+        if (graph.subgraphs?.values) pending.push(...graph.subgraphs.values());
+        for (const item of graph._nodes || []) if (item.subgraph) pending.push(item.subgraph);
+    }
+    return graphs;
+}
+
+export function ensureWorkflowOwner(node, root, ownerProperty = WORKFLOW_OWNER) {
+    if (typeof root?.id !== "string" || !root.id || !graphTree(root).has(node.graph)) return;
+    const control = slotControl(node);
+    if (!control) return;
+    node.properties ||= {};
+    if (node.properties[ownerProperty] !== root.id) {
+        // A copied workflow has a new root UUID. Legacy slots without an owner
+        // cannot authenticate their old cached result either: start afresh.
+        node.properties[ownerProperty] = root.id;
+        control.value = newRecoverySlot();
+        node.properties[RECOVERY_SLOT_PROPERTY] = control.value;
+        node.graph?.change?.();
+    }
+}
+
+export function ensureAcrossGraphs(node, root) {
+    const graphs = graphTree(root);
+    if (!graphs.has(node.graph)) return;
+    const control = slotControl(node), slot = node.properties?.[RECOVERY_SLOT_PROPERTY] || control?.value;
+    if (!control || !slot) return;
+    const duplicate = [...graphs].some(graph => (graph._nodes || []).some(other => other !== node
+        && (other.properties?.[RECOVERY_SLOT_PROPERTY] || slotControl(other)?.value) === slot));
+    if (duplicate) {
+        control.value = newRecoverySlot(); node.properties ||= {};
+        node.properties[RECOVERY_SLOT_PROPERTY] = control.value; node.graph?.change?.();
+    }
+}
+
+// Run at attachment, configure, and save. A newly inserted copy must
+// rotate before serializing the original, not the other way around.
+export function ensureBoundSlot(node, root, serialized) {
+    const control = slotControl(node);
+    if (!control) return "";
+    ensureUniqueSlot(node, control);
+    ensureWorkflowOwner(node, root);
+    ensureAcrossGraphs(node, root);
+    if (serialized) {
+        serialized.properties = { ...(serialized.properties || {}),
+            [RECOVERY_SLOT_PROPERTY]: control.value };
+        const owner = node.properties?.[WORKFLOW_OWNER];
+        if (owner) serialized.properties[WORKFLOW_OWNER] = owner;
+    }
+    return control.value;
 }
 
 
@@ -74,11 +174,13 @@ export async function restoreCompletionResult({
     const slot = ensureUniqueSlot(node, slotWidget);
     const { graph, id } = node;
     const root = currentRoot?.();
+    let target;
     // The status request is asynchronous. An identically numbered node in
     // a reloaded graph would otherwise run normally, not in restore mode.
     const assertCurrent = () => {
         const owner = graph?.getNodeById?.(id);
         if (currentRoot?.() !== root || node.graph !== graph || node.id !== id
+            || recoveryTarget(node, root, slot).id !== target.id
             || (graph?.getNodeById && owner !== node)
             || (Array.isArray(graph?._nodes) && !graph._nodes.includes(node))
             || node.properties?.[RECOVERY_SLOT_PROPERTY] !== slot || slotWidget.value !== slot
@@ -90,8 +192,9 @@ export async function restoreCompletionResult({
         if (typeof fetchFn !== "function" || typeof queuePrompt !== "function") {
             throw new Error("恢复运行环境不可用");
         }
+        target = recoveryTarget(node, root, slot);
         const response = await fetchFn(
-            `/t8-prompt-enhancer/completion-recovery/${encodeURIComponent(component)}/${encodeURIComponent(slot)}`,
+            `/t8-prompt-enhancer/completion-recovery/${encodeURIComponent(component)}/${encodeURIComponent(target.slot)}`,
             { cache: "no-store", headers: { Accept: "application/json" } },
         );
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -118,7 +221,7 @@ export async function restoreCompletionResult({
         if (typeof ready?.then === "function") await ready;
         assertCurrent();
         actionWidget.value = RESTORE_ACTION;
-        if (await queuePrompt(0, 1, [String(node.id)]) === false) {
+        if (await queuePrompt(0, 1, [String(target.id)]) === false) {
             throw new Error("恢复未入队 / Recovery was not queued");
         }
         return { queued: true, status };

@@ -78,7 +78,51 @@ def _check_other_envelopes(payload, visible):
         raise ValueError("H3 expected a single field object, not an array or nested JSON string.")
 
 
-def native_h3_response(text, task_type, duration):
+_TRANSLATED_SHOT = re.compile(r"\[\s*镜头\s*(\d+)\s*\]")
+_TRANSLATED_FIRST = re.compile(
+    r"(?:对于|对)?目标视频[，,]\s*在\s*0(?:\.0+)?\s*秒处[，,]\s*<Picture 1>\s*"
+    r"[（(]来自\s*\[(?:镜头|Shot)\s*1\][）)]\s*被完整引用[。.]\s*"
+)
+
+
+def _corrected_fields(obj, repair, field_names, task_type, duration):
+    """Handle the *language repair* editor echoing its own request envelope."""
+    if not repair or not isinstance(obj, dict) or set(obj) != {"target_descriptive_language", "draft_to_correct"}:
+        return obj
+    original, language = repair
+    target = {"中文": "简体中文", "English": "English"}.get(language)
+    edited = obj["draft_to_correct"]
+    if not target or obj["target_descriptive_language"] != target or not isinstance(edited, str):
+        return obj
+    before, after = sections(original), sections(edited)
+    if any(tuple(s.name for s in parts) != tuple(field_names) for parts in (before, after)):
+        return obj
+
+    # Never use a translated preamble as input to the downstream alignment
+    # parser, and never silently drop unrelated leading text or reasoning.
+    prefix = edited[:after[0].start].strip()
+    body_field = "detailed_description" if "detailed_description" in field_names else field_names[0]
+    original_body = next(s.value for s in before if s.name == body_field)
+    original_shots = SHOT_RE.findall(mask_response_literals(original_body))
+    aligned = alignment_sentence(task_type, float(duration), len(original_shots))
+    if prefix and prefix != aligned and not (task_type == "I2VA" and _TRANSLATED_FIRST.fullmatch(prefix)):
+        return obj
+
+    values = {part.name: part.value for part in after}
+    body = values[body_field]
+    # Translate control tokens only, not a [镜头 2] printed on a sign.
+    pieces, offset = [], 0
+    for match in _TRANSLATED_SHOT.finditer(mask_response_literals(body)):
+        pieces.extend((body[offset:match.start()], f"[Shot {match[1]}]"))
+        offset = match.end()
+    values[body_field] = "".join(pieces) + body[offset:]
+    if SHOT_RE.findall(mask_response_literals(values[body_field])) != original_shots:
+        return obj
+    # Run the same Unicode, marker and embedded-field checks as native JSON.
+    return values
+
+
+def native_h3_response(text, task_type, duration, *, language_repair=None):
     """Keep ordinary native text intact. Never guess which JSON value is the answer."""
     fields = REF_FIELDS if is_reference_task(task_type) else BASE_FIELDS
     _verify_unicode(text)
@@ -114,6 +158,7 @@ def native_h3_response(text, task_type, duration):
         obj = json.loads(payload, object_pairs_hook=_unique_fields)
     except (ValueError, RecursionError) as error:
         raise ValueError("H3 returned malformed or duplicate JSON fields.") from error
+    obj = _corrected_fields(obj, language_repair, fields, task_type, duration)
     if (not isinstance(obj, dict) or set(obj) != set(fields)
             or any(not isinstance(value, str) or not value.strip() for value in obj.values())):
         raise ValueError("H3 expected one complete object with only the required prompt fields.")

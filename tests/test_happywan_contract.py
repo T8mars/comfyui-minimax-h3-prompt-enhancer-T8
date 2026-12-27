@@ -324,6 +324,37 @@ class HappyWanContractTests(unittest.TestCase):
             self.assertEqual(list(quality_feedback(t,raw)),expected)
             self.assertEqual(json.loads(out[4])["warnings"],expected)
 
+    def test_two_shots_request_camera_and_action_with_exact_timing(self):
+        plan = task(prompt="列车缓缓驶过石桥。", duration_seconds=10, shot_count=2, total_chars=220)
+        self.assertIn("exactly 2 distinct shots", output_instruction(plan))
+        segment = {
+            "summary": "列车驶过石桥。", "setting": "雨后清晨，水面泛起细纹。",
+            "shots": [
+                {"camera": "远景", "action": "蓝色列车从雾中驶来。"},
+                {"camera": "固定机位", "action": "车尾驶出画面，水中倒影散开。"},
+            ],
+        }
+        result = build_outputs(plan, json.dumps({"segments": [segment]}, ensure_ascii=False))
+        self.assertIn("镜头01：00:00.0–00:05.0", result[0])
+        self.assertIn("镜头02：00:05.0–00:10.0", result[0])
+        self.assertEqual(json.loads(result[4])["shots_per_part"], 2)
+        segment["shots"].pop()
+        segment["prompt"] = "列车驶上桥。"  # do not hide an invalid structured response
+        with self.assertRaisesRegex(ContractError, "shot_count_mismatch"):
+            build_outputs(plan, json.dumps({"segments": [segment]}))
+
+    def test_two_shots_keeps_legacy_prose_without_claiming_generated_times(self):
+        plan = task(shot_count=2, duration_seconds=10)
+        text = "镜头一：列车驶上石桥。镜头二：水面映出桥影。"
+        for old in (text, json.dumps({"segments": [{"prompt": text}]})):
+            result = build_outputs(plan, old)
+            self.assertEqual(result[0], text)
+            self.assertNotIn("timing_policy", json.loads(result[4]))
+        self.assertFalse(task("edit", source=Video(), prompt="背景改成雨天。", shot_count=2)["shot_list"])
+        self.assertFalse(task(shot_count=1)["shot_list"])
+        with self.assertRaisesRegex(ContractError, "shot_count_mismatch"):
+            build_outputs(task(shot_count=3), text)
+
     def test_quality_03_shot_count_and_cut_scope(self):
         t=task(shot_count=2)
         good="镜头一：从门边看桌面。\n镜头二：杯中水晃动。"

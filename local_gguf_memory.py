@@ -1,7 +1,9 @@
 """Conservative single-GPU placement for the in-process llama.cpp backends."""
 from __future__ import annotations
 
+import inspect
 import logging
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -51,30 +53,77 @@ def _size(path: Path) -> int:
     return sum(part.stat().st_size for part in gguf_parts(path))
 
 
+def _mmap_options(parameters: Any, *, qwen4: bool) -> dict[str, Any]:
+    # 0.4.12 rejects use_mmap even with **kwargs. If a wheel advertises
+    # load_mode but not its enum, leave its default rather than guessing.
+    if "load_mode" in parameters:
+        modes = getattr(sys.modules.get("llama_cpp"), "llama_load_mode", None)
+        mmap = getattr(modes, "LLAMA_LOAD_MODE_MMAP", None)
+        return {"load_mode": mmap} if mmap is not None else {}
+    legacy_kwargs = qwen4 and hasattr(parameters, "values") and any(
+        getattr(param, "kind", None) is inspect.Parameter.VAR_KEYWORD for param in parameters.values()
+    )
+    return {"use_mmap": True} if "use_mmap" in parameters or legacy_kwargs else {}
+
+
+def _allowed_cpu_count() -> int | None:
+    """Read this process' affinity, without changing it or requiring psutil."""
+    if hasattr(os, "sched_getaffinity"):
+        try:
+            return len(os.sched_getaffinity(0))
+        except (OSError, NotImplementedError):
+            return None
+    try:
+        import psutil
+    except (ImportError, OSError):
+        return None
+    try:
+        return len(psutil.Process().cpu_affinity())
+    except (AttributeError, NotImplementedError, OSError, psutil.Error):
+        return None
+
+
+def _thread_options(parameters: Any) -> dict[str, int]:
+    # Some wheels size their thread pools from the whole machine even when
+    # the launcher pins Comfy to a subset. Leave native defaults alone otherwise.
+    if "n_threads" not in parameters and "n_threads_batch" not in parameters:
+        return {}
+    total = os.cpu_count()
+    allowed = _allowed_cpu_count()
+    if not total or not allowed or not 0 < allowed < total:
+        return {}
+    bounded = {"n_threads": max(1, allowed // 2), "n_threads_batch": allowed}
+    return {name: value for name, value in bounded.items() if name in parameters}
+
+
 def placement_options(
     model: Path, info: GGUFModelInfo | None, mmproj: Path | None, context: int,
     parameters: Any,
 ) -> dict[str, Any]:
-    """Override the wheel's default only for oversized, identified Qwen GGUFs."""
+    """Keep Qwen4 mmap independent of whether GPU offloading is needed."""
     blocks = getattr(info, "block_count", 0)
+    qwen4 = getattr(info, "architecture", "") == "qwen4exp"
+    defaults = _thread_options(parameters)
+    if qwen4:
+        defaults.update(_mmap_options(parameters, qwen4=True))
     if not blocks or info.architecture not in ("qwen35", "qwen4exp"):
-        return {}
+        return defaults
     # The shallow Qwen3.5/3.8 9B variants fit the original path on 16 GiB.
     # Do not pessimize them based on transient desktop memory pressure.
     if info.architecture == "qwen35" and blocks <= 40:
-        return {}
+        return defaults
     free = _free_vram()
     if free is None:
-        return {}
+        return defaults
     try:
         weights = _size(model)
         vision = _size(mmproj) if mmproj else 0
     except OSError:
-        return {}  # Preserve the loader's missing-file diagnostic.
+        return defaults  # Preserve the loader's missing-file diagnostic.
     cache = info.kv_bytes_per_token * context
     budget = max(0, free - _RESERVE - vision - cache)
     if weights <= budget:
-        return {}
+        return defaults
 
     # Use the entire file (all shards), including embeddings, as an upper
     # estimate instead of treating an MoE's *active* parameters as its size.
@@ -86,13 +135,9 @@ def placement_options(
         # routed experts. Below a 5 GiB weights budget split whole layers.
         # The first N blocks' routed expert weights stay on the host.
         options.update(n_gpu_layers=blocks + 1, n_cpu_moe=blocks - layers)
-    # Some wheels accept use_mmap but ignore it in favour of load_mode.
-    modes = getattr(sys.modules.get("llama_cpp"), "llama_load_mode", None)
-    mmap = getattr(modes, "LLAMA_LOAD_MODE_MMAP", None)
-    if "load_mode" in parameters and mmap is not None:
-        options["load_mode"] = mmap
-    elif "use_mmap" in parameters:
-        options["use_mmap"] = True
+    options.update(defaults)
+    if not qwen4:
+        options.update(_mmap_options(parameters, qwen4=False))
 
     _LOG.info(
         "[T8 GGUF] %s CUDA0 free=%d MiB, weights=%d MiB, mmproj=%d MiB, "

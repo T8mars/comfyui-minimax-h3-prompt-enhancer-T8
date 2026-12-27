@@ -23,10 +23,10 @@ import requests
 
 try:
     from .local_gguf_memory import placement_options
-    from .provider_transport import strip_inline_reasoning
+    from .provider_transport import finalize_local_content as _finalize_local_content, local_chat_response
 except ImportError:
     from local_gguf_memory import placement_options
-    from provider_transport import strip_inline_reasoning
+    from provider_transport import finalize_local_content as _finalize_local_content, local_chat_response
 
 try:
     from .local_gguf_catalog import (
@@ -143,25 +143,6 @@ def _supports_keyword_argument(callback: Any, name: str) -> bool:
         item.kind is inspect.Parameter.VAR_KEYWORD
         for item in parameters.values()
     )
-
-
-def _finalize_local_content(content: Any, *, think_mode: bool) -> str:
-    if isinstance(content, list):
-        content = "".join(
-            str(part.get("text") or "")
-            for part in content
-            if isinstance(part, dict) and part.get("type") in (None, "text")
-        )
-    if not isinstance(content, str):
-        return ""
-    text = content.strip()
-    if think_mode:
-        return text
-
-    # Some third-party Qwen chat templates ignore enable_thinking=false and
-    # leak their private reasoning into message.content. Keep non-thinking
-    # mode deterministic at the provider boundary even with those templates.
-    return strip_inline_reasoning(text).strip()
 
 
 def _supports_server_reasoning_switch(spec: "RuntimeSpec") -> bool:
@@ -701,17 +682,15 @@ class LlamaServer:
         if failure:
             raise failure[0]
         try:
-            content = result["choices"][0]["message"].get("content") or ""
-        except (KeyError, IndexError, TypeError, AttributeError) as error:
-            raise LocalQwenRuntimeError(
-                "Local llama-server response is missing choices[0].message.content."
-            ) from error
-        content = _finalize_local_content(content, think_mode=think_mode)
+            message, usage = local_chat_response(result)
+        except ValueError as error:
+            raise LocalQwenRuntimeError(str(error)) from error
+        content = _finalize_local_content(message.get("content"), think_mode=think_mode)
         if not content:
             raise LocalQwenRuntimeError(
                 "Qwen returned no final answer. Disable thinking or increase the local output token limit."
             )
-        return content, {**(result.get("usage") or {}), "finish_reason": result["choices"][0].get("finish_reason")}
+        return content, usage
 
 
 class LlamaPythonRuntime:
@@ -824,8 +803,6 @@ class LlamaPythonRuntime:
                     "preserve_thinking": False,
                 }
             if self._qwen4:
-                if "load_mode" not in placement:
-                    llama_options["use_mmap"] = True
                 if self.mmproj is not None:
                     llama_options["mmproj_path"] = str(self.mmproj)
                     llama_options["chat_handler_kwargs"] = {
@@ -915,23 +892,21 @@ class LlamaPythonRuntime:
                 f"{type(error).__name__}: {error}"
             ) from error
         try:
-            content = result["choices"][0]["message"].get("content") or ""
-        except (KeyError, IndexError, TypeError, AttributeError) as error:
-            raise LocalQwenRuntimeError(
-                "llama-cpp-python response is missing choices[0].message.content."
-            ) from error
-        content = _finalize_local_content(content, think_mode=think_mode)
+            message, usage = local_chat_response(result)
+        except ValueError as error:
+            raise LocalQwenRuntimeError(str(error)) from error
+        content = _finalize_local_content(message.get("content"), think_mode=think_mode)
         if getattr(self, "_qwen4", False):
             try:
                 content = final_answer(content, think_mode=think_mode,
-                    separated=result["choices"][0]["message"].get("reasoning_content") is not None)
+                    separated=message.get("reasoning_content") is not None)
             except ValueError as error:
                 raise LocalQwenRuntimeError(str(error)) from error
         if not content:
             raise LocalQwenRuntimeError(
                 "The local GGUF returned no final answer. Disable thinking or increase max output tokens."
             )
-        return content, {**(result.get("usage") or {}), "finish_reason": result["choices"][0].get("finish_reason")}
+        return content, usage
 
 
 class LocalQwenManager:

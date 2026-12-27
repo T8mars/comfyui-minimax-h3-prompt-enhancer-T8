@@ -63,7 +63,7 @@ export function installYuE2UI(node) {
         field("recovery_action").value = "normal";
         await app.queuePrompt(0, 1, [String(node.id)]);
     });
-    addCompletionRecoveryButton(node, YUE2_NODE_ID, { beforeQueue: () => node.t8CommitOpenAIProviderState?.() });
+    addCompletionRecoveryButton(node, YUE2_NODE_ID, { workflowScoped: true, beforeQueue: () => node.t8CommitOpenAIProviderState?.() });
     button("🧭 渠道能力说明 / Provider capability", () => showProviderCapability(field("api_mode").value, field("openai_base_url").value, { textOnly: true }));
     button("🔎 查看脱敏诊断 / Diagnostics", () => showRedactedDiagnostics(YUE2_NODE_ID));
     button("🧩 本地 GGUF 安装与路径 / Local setup", () => showLocalQwenStatus());
@@ -120,8 +120,26 @@ app.registerExtension({
         nodeType.prototype.onSerialize = function (data) {
             serialized?.apply(this, arguments);
             this.t8CommitOpenAIProviderState?.();
-            data.properties ||= {};
-            data.properties[STATE] = Object.fromEntries(this.t8Yue2UI.widgets.filter(w => w.name !== "api_key").map(w => [w.name, w.value]));
+            const previousSlot = this.t8Yue2UI.field("recovery_slot")?.value;
+            this.t8EnsureRecoverySlot?.(data);
+            const state = Object.fromEntries(this.t8Yue2UI.widgets.filter(w => w.name !== "api_key").map(w => [w.name, w.value]));
+            // Restore is a one-queue command. Save normal in the workflow
+            // without changing the live action being submitted.
+            state.recovery_action = "normal";
+            for (const name of INTERNAL) {
+                const index = this.widgets.findIndex(w => w.name === name);
+                // Some hosts omit hidden widgets from the positional array.
+                // Do not overwrite a neighbouring field on those hosts.
+                const previous = name === "recovery_slot" ? previousSlot : this.widgets[index]?.value;
+                if (index >= 0 && previous != null && Array.isArray(data.widgets_values)
+                    && data.widgets_values[index] === previous) {
+                    data.widgets_values[index] = state[name];
+                }
+                if (data.widgets_values_named && typeof data.widgets_values_named === "object") {
+                    data.widgets_values_named[name] = state[name];
+                }
+            }
+            data.properties = { ...(data.properties || {}), [STATE]: state };
         };
         nodeType.prototype.onConfigure = function (data) {
             configured?.apply(this, arguments);
@@ -135,6 +153,8 @@ app.registerExtension({
             if (source && (source.value == null || source.value === "")) {
                 source.value = "自动创作 ABC（T8 LLM）/ Compose";
             }
+            const action = this.t8Yue2UI.field("recovery_action");
+            if (action) action.value = "normal";
             this.t8EnsureRecoverySlot?.();
             this.t8Yue2UI.refresh();
         };

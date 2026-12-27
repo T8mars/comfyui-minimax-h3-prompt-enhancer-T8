@@ -127,7 +127,7 @@ A lyric plan can feed Music 3 or YuE2. An arrangement plan is projected only thr
 
 ## HappyWan Prompt Enhancer (1.47.1)
 
-**45 seconds, 60 shots:** select `reference`, connect Ref image 1, and set total seconds to 45, prompt count to 1, SHOTS per part to 60, total prompt characters to a target such as 3500 (0: auto), and part to export to 1. **The part number is not a shot count.** For 3–99 shots in non-edit plans, each cut has a camera description and action, plus timestamps for fixed durations. Reference image, video and audio inputs expand as you connect them.
+**45 seconds, 60 shots:** select `reference`, connect Ref image 1, and set total seconds to 45, prompt count to 1, SHOTS per part to 60, total prompt characters to a target such as 3500 (0: auto), and part to export to 1. **The part number is not a shot count.** For 2–99 shots in non-edit plans, each cut has a camera description and action, plus timestamps for fixed durations. Reference image, video and audio inputs expand as you connect them. For a single dance segment of 30 or more shots, local GGUF writes six phrases in one model session and assembles a continuous timeline. This adds no cloud calls.
 
 **Want three 15-second prompts for the same 45 seconds and 60 shots?** Set **Prompt count** to 3 and **SHOTS per part** to 20. Set **Part to export** to 2 to send only the second part to **Current part prompt**. **Segments JSON** contains all three parts. These are consecutive parts, not alternative drafts.
 

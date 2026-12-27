@@ -1,3 +1,4 @@
+import { api } from "../../scripts/api.js";
 import { app } from "../../scripts/app.js";
 import { copyLocalModelDirectory, showLocalQwenStatus } from "./local_qwen_status.js";
 import { STRATA_PROVIDER, configureConfig, serializeConfig, probeStrata, statusText } from "./strata_ui.mjs";
@@ -7,7 +8,7 @@ const NODE_ID = "T8LLMProviderConfig";
 
 
 async function requestCredentials(method = "GET", body = null) {
-    const response = await fetch("/t8-prompt-enhancer/credentials", {
+    const response = await api.fetchApi("/t8-prompt-enhancer/credentials", {
         method,
         credentials: "same-origin",
         cache: "no-store",

@@ -612,14 +612,14 @@ def prepare_task(values, images, videos, audios, first_frame=None, last_frame=No
             "settings":settings,"durations":durations,"selected_segment":selected,"warnings":warnings,
             "locked_text":locks, "story_beats":_story_beats(prompt), "constraints":_text(values.get("constraints","")), "output_language":_text(values.get("output_language","")),
             "provided_gloss_terms":_provided_gloss_terms(values,locks),
-            "fixed_shot_count":count, "shot_list":count >= 3 and mode != "edit",
+            "fixed_shot_count":count, "shot_list":count >= 2 and mode != "edit",
             "dance_phrases":_dance_phrases(prompt, count) if mode != "edit" else {},
             "edit_scope":_text(values.get("edit_scope","")), "target_chars":0 if total_chars else legacy_chars,
             "total_chars":total_chars, "part_char_targets":targets,
             "postproduction":bool(values.get("include_delivery_plan", values.get("postproduction",False)))}
 
 
-def output_instruction(task):
+def output_instruction(task, *, phrase=None):
     """Immutable format rules; serialize user text, asset roles and locks only as user data."""
     n = len(task["durations"])
     rules = [
@@ -649,7 +649,21 @@ def output_instruction(task):
         shots = {k:[example] for k in phrases} if phrases else [example]
         rules[0] = "Return only JSON " + _dump({"segments":[{"summary":"...", "binding":"...", "setting":"...",
                                                           "shots":shots, "handoff":""}]})
-        rules.append(f"Each segment MUST contain exactly {count} distinct shots in its shots field. "
+        if phrase:
+            # A local partial response is not a new video segment. The timeline
+            # and whole-task shot count remain unchanged until final assembly.
+            part = {"shots":{phrase:[example]}}
+            if phrase == next(iter(phrases)):
+                part = {"summary":"...", "binding":"...", "setting":"...", **part}
+            if phrase == next(reversed(phrases)):
+                part["handoff"] = ""
+            rules[0] = "Return only JSON " + _dump({"segments":[part]})
+            quota = (f"This is one phrase of a single {count}-cut video. Write ONLY {phrase}, "
+                     f"exactly {phrases[phrase]} distinct shots. Other phrases are written separately. "
+                     "Only include fields shown for this phrase. The first phrase supplies the overall setting. ")
+        else:
+            quota = f"Each segment MUST contain exactly {count} distinct shots in its shots field. "
+        rules.append(quota +
                      "One cut per object. Both camera and action are mandatory for every cut. "
                      "camera: a short specific framing and angle or camera motion, matched to the visible detail. "
                      "action: one immediately visible movement with its endpoint and relevant sound cue. "
@@ -677,7 +691,7 @@ def output_instruction(task):
             rules.append("除素材标签、专名和锁定原文外，全程用自然中文。只写可见动作和可听声音，不夹杂英文解释或备选方案。")
         if phrases:
             rules.append("For this continuous dance use a shots OBJECT. Keys and REQUIRED lengths of their arrays: "
-                         + _dump(phrases) + ". Keep matching the requested choreography and its music through the entire final chorus. "
+                         + _dump({phrase:phrases[phrase]} if phrase else phrases) + ". Keep matching the requested choreography and its music through the entire final chorus. "
                          "用户明确编排优先。没有另行要求时，每一镜都必须拍到舞者正在做的舞步或动作细节。六个乐句依次是："
                          "落拍律动、交叉移步、标志性手势副歌、脚步变奏、加速蓄力、末段副歌。"
                          "每句沿用上句的落脚点或手势，关键动作可跨切，动作和切点要对拍，不机械轮换机位。"
@@ -691,7 +705,7 @@ def output_instruction(task):
                      "Count headings and timecodes, not JSON or handoff metadata. Keep all shots and locked words.")
     elif task["target_chars"] > 0:
         rules.append(f"Aim for {task['target_chars']} characters per part without truncating locked words.")
-    if task["postproduction"]:
+    if task["postproduction"] and (not phrase or phrase == next(reversed(task["dance_phrases"]))):
         rules.append('Also supply top-level "postproduction" with suggested joins, audio continuity and spoiler-free 16:9/4:3 cover briefs. Plans only; do not claim assets were generated.')
     return "\n".join(rules)
 
@@ -705,10 +719,14 @@ def _parse_response(raw, n, task=None):
     fence = re.fullmatch(r"\x60{3}(?:json)?\s*\n(.*?)\n?\x60{3}", text, re.I | re.S)
     if fence:
         text = fence.group(1).strip()
+    structured = bool(task and task.get("shot_list"))
+    # Older two-shot writers returned plain prompts. Continue to accept them
+    # without claiming we rendered timecodes, but never ignore a broken shots list.
+    allow_prose = structured and task["fixed_shot_count"] == 2
     if not text.startswith(("{", "[", "\x60\x60\x60")) and n == 1 and not fence:
-        if task and task.get("shot_list"):
+        if structured and not allow_prose:
             raise ContractError("shot_count_mismatch: expected individual shots, not a summary")
-        return [{"prompt":text, "handoff":""}], {}
+        return [{"prompt":text, "handoff":""}], {}, False
     try:
         data = _strict_json(text)
     except (ValueError, RecursionError) as exc:
@@ -718,8 +736,11 @@ def _parse_response(raw, n, task=None):
     if len(data["segments"]) != n:
         raise ContractError(f"segment_count_mismatch: expected {n}, received {len(data['segments'])}")
     rows = []
+    if allow_prose and all(isinstance(seg, dict) and "prompt" in seg and "shots" not in seg
+                           for seg in data["segments"]):
+        structured = False
     for i, seg in enumerate(data["segments"], 1):
-        if task and task.get("shot_list"):
+        if structured:
             text = _shot_prompt(task, seg, i)
             seg = {"prompt":text, "handoff":seg.get("handoff","")}
         if not isinstance(seg, dict) or not isinstance(seg.get("prompt"), str) or not seg["prompt"].strip():
@@ -727,7 +748,7 @@ def _parse_response(raw, n, task=None):
         if not isinstance(seg.get("handoff", ""), str):
             raise ContractError(f"invalid_handoff:{i}")
         rows.append({"prompt":seg["prompt"].strip(), "handoff":_text(seg.get("handoff",""), 3500)})
-    return rows, data.get("postproduction", {})
+    return rows, data.get("postproduction", {}), structured
 
 
 def _protected_view(text, words):
@@ -847,7 +868,7 @@ def _confidently_distinct(source,observed,brief):
     # Plain Chinese action snippets are not a name recognizer. A plausible
     # source name vs an unbound output label is reviewable, not proof of a swap.
     return source in brief and observed in brief and len(source)<5 and len(observed)<5
-_SHOT = re.compile(r"(?im)(?:^|[\n；;【\[])\s*(?:#{1,4}\s*)?(?:shot\s*|镜头\s*|第\s*)([0-9]{1,2}|[一二三四五六七八九十]{1,3})(?:\s*镜(?:头)?)?\s*(?:[:：|｜】\]（(\-–]|$)")
+_SHOT = re.compile(r"(?im)(?:^|[\n；;。！？!?【\[]|(?<=\.)[ \t])\s*(?:#{1,4}\s*)?(?:shot\s*|镜头\s*|第\s*)([0-9]{1,2}|[一二三四五六七八九十]{1,3})(?:\s*镜(?:头)?)?\s*(?:[:：|｜】\]（(\-–]|$)")
 _CLOCK = r"\d{1,3}:\d{2}(?:\.\d{1,3})?"
 _SEC = r"\d{1,4}(?:\.\d{1,3})?"
 _DASH = r"(?:[-–—~～至到]|\bto\b)"
@@ -1064,7 +1085,7 @@ def _public(value, depth=0):
 
 
 def _checked(task, raw):
-    rows, post = _parse_response(raw, len(task["durations"]), task)
+    rows, post, structured = _parse_response(raw, len(task["durations"]), task)
     for row in rows:
         if re.search(r"\b(?:sk-|hf_|ghp_)[A-Za-z0-9_-]{16,}|\bBearer\s+[A-Za-z0-9_.-]{12,}|data:[^;\s]+;base64,|[?&](?:x-amz-signature|x-oss-signature|signature|access_token)=[^\s&]{8,}",row["prompt"]+"\n"+row["handoff"],re.I):
             raise ContractError("model_output_contains_credential_or_encoded_media")
@@ -1073,7 +1094,7 @@ def _checked(task, raw):
     issues, warnings = _issues(task, rows)
     if issues:
         raise ContractError(*issues)
-    return rows,post,warnings
+    return rows,post,warnings,structured
 
 
 def quality_feedback(task, raw):
@@ -1082,7 +1103,7 @@ def quality_feedback(task, raw):
     Controls do not disable hard checks. Channel warnings, privacy/missing
     metadata and reference slot renumbering cannot be repaired by the LLM.
     """
-    _, post, warnings = _checked(task, raw)
+    _, post, warnings, _ = _checked(task, raw)
     if task["quality_mode"] == "off":
         return ()
     recommendations = [w for w in warnings if w not in task["warnings"]]
@@ -1093,7 +1114,7 @@ def quality_feedback(task, raw):
 
 def build_outputs(task, raw: str, diagnostics=None):
     """Five stable STRING outputs. Semantic uncertainties are warnings, never fabricated measurements."""
-    rows,post,warnings = _checked(task,raw)
+    rows,post,warnings,structured = _checked(task,raw)
     if task["quality_mode"] == "off":
         warnings = list(task["warnings"])
     diag = _public(diagnostics or {})
@@ -1125,7 +1146,7 @@ def build_outputs(task, raw: str, diagnostics=None):
         report["total_chars_target"] = task["total_chars"]
         report["part_char_targets"] = task["part_char_targets"]
         report["actual_prompt_chars"] = sum(len(row["prompt"]) for row in rows)
-    if task.get("shot_list"):
+    if structured:
         report["shots_per_part"] = task["fixed_shot_count"]
         report["timing_policy"] = "equal_decisecond_boundaries" if task["durations"][0] != -1 else "no_fixed_times"
     return (rows[selected-1]["prompt"], _dump(task["settings"]),
