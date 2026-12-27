@@ -1,0 +1,455 @@
+{
+  "id": "e30f77fb-b883-57f3-9d7e-6c66b9d9e13d",
+  "revision": 0,
+  "last_node_id": 5,
+  "last_link_id": 4,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "T8PromptText",
+      "pos": [
+        68,
+        220
+      ],
+      "size": [
+        400,
+        195
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "showAdvanced": null,
+      "properties": {
+        "Node name for S&R": "T8PromptText"
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "locked": null,
+          "name": "text",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "STRING",
+          "pos": null,
+          "slot_index": null,
+          "links": [
+            1
+          ]
+        }
+      ],
+      "title": "01   创意  /  Creative brief",
+      "widgets_values": [
+        "一面红色半透明幕布，蓝色背光沿布面从左向右推进，最后蓝色完全覆盖画面。固定机位，无文字。"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "Kling45PromptEnhancerT8",
+      "pos": [
+        536,
+        220
+      ],
+      "size": [
+        558,
+        566
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "showAdvanced": null,
+      "properties": {
+        "Node name for S&R": "Kling45PromptEnhancerT8",
+        "t8_kling45_widgets_v1": {
+          "task_type": "first_last",
+          "duration_seconds": 6,
+          "shot_count": 1,
+          "target_channel": "comfy"
+        }
+      },
+      "inputs": [
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "locked": null,
+          "name": "prompt",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "STRING",
+          "widget": {
+            "name": "prompt"
+          },
+          "link": 1
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "locked": null,
+          "name": "first_frame",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "IMAGE",
+          "pos": null,
+          "link": 3
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "locked": null,
+          "name": "last_frame",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "IMAGE",
+          "pos": null,
+          "link": 4
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "locked": null,
+          "name": "reference_images",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "COMFY_AUTOGROW_V3",
+          "pos": null,
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "locked": null,
+          "name": "reference_images.image1",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "IMAGE",
+          "pos": null,
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "locked": null,
+          "name": "reference_video",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "VIDEO",
+          "pos": null,
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "locked": null,
+          "name": "reference_audio",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "AUDIO",
+          "pos": null,
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "locked": null,
+          "name": "provider_config",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "T8_LLM_PROVIDER_CONFIG",
+          "pos": null,
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "locked": null,
+          "name": "prompt",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "STRING",
+          "pos": null,
+          "slot_index": null,
+          "links": [
+            2
+          ]
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "locked": null,
+          "name": "settings_json",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "STRING",
+          "pos": null,
+          "slot_index": null,
+          "links": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "locked": null,
+          "name": "bindings_json",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "STRING",
+          "pos": null,
+          "slot_index": null,
+          "links": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "locked": null,
+          "name": "segments_json",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "STRING",
+          "pos": null,
+          "slot_index": null,
+          "links": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "locked": null,
+          "name": "report_json",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "STRING",
+          "pos": null,
+          "slot_index": null,
+          "links": null
+        }
+      ],
+      "title": "02   可灵 4.5   /   首尾帧 · Keyframes",
+      "widgets_values": [],
+      "widgets_values_named": {
+        "task_type": "first_last",
+        "duration_seconds": 6,
+        "shot_count": 1,
+        "target_channel": "comfy"
+      }
+    },
+    {
+      "id": 3,
+      "type": "T8ShowText",
+      "pos": [
+        1160,
+        220
+      ],
+      "size": [
+        438,
+        430
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "showAdvanced": null,
+      "properties": {
+        "Node name for S&R": "T8ShowText"
+      },
+      "inputs": [
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "locked": null,
+          "name": "text",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "STRING",
+          "pos": null,
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "locked": null,
+          "name": "text",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "STRING",
+          "pos": null,
+          "slot_index": null,
+          "links": null
+        }
+      ],
+      "title": "03   提示词预览  /  Text preview",
+      "widgets_values": []
+    },
+    {
+      "id": 4,
+      "type": "EmptyImage",
+      "pos": [
+        68,
+        516
+      ],
+      "size": [
+        400,
+        172
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "showAdvanced": null,
+      "properties": {
+        "Node name for S&R": "EmptyImage"
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "locked": null,
+          "name": "IMAGE",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "IMAGE",
+          "pos": null,
+          "slot_index": null,
+          "links": [
+            3
+          ]
+        }
+      ],
+      "title": "首帧 / First frame   ·   可替换图片",
+      "widgets_values": [
+        768,
+        512,
+        1,
+        12326440
+      ]
+    },
+    {
+      "id": 5,
+      "type": "EmptyImage",
+      "pos": [
+        68,
+        769
+      ],
+      "size": [
+        400,
+        172
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "showAdvanced": null,
+      "properties": {
+        "Node name for S&R": "EmptyImage"
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "locked": null,
+          "name": "IMAGE",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "IMAGE",
+          "pos": null,
+          "slot_index": null,
+          "links": [
+            4
+          ]
+        }
+      ],
+      "title": "尾帧 / Last frame   ·   可替换图片",
+      "widgets_values": [
+        768,
+        512,
+        1,
+        1527488
+      ]
+    }
+  ],
+  "links": [
+    [
+      2,
+      2,
+      0,
+      3,
+      0,
+      "STRING"
+    ],
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "STRING"
+    ],
+    [
+      3,
+      4,
+      0,
+      2,
+      1,
+      "IMAGE"
+    ],
+    [
+      4,
+      5,
+      0,
+      2,
+      2,
+      "IMAGE"
+    ]
+  ],
+  "floatingLinks": null,
+  "groups": [],
+  "definitions": null,
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.82,
+      "offset": [
+        40,
+        6
+      ]
+    }
+  },
+  "version": 0.4
+}

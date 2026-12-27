@@ -1027,5 +1027,251 @@
       "height": {"name": "高度"}
     },
     "outputs": {"0": {"name": "扩写正文"}, "1": {"name": "画幅比例"}, "2": {"name": "官方结构 JSON"}, "3": {"name": "诊断报告 JSON"}}
+  },
+  "Kling45PromptEnhancerT8": {
+    "display_name": "可灵 4.5 提示词增强器（T8）",
+    "description": "用 T8star 导演方法增强可灵提示词、规划镜头和局部返修。不生成视频。",
+    "inputs": {
+      "prompt": {
+        "name": "创意 / 剧本 / 修改要求"
+      },
+      "first_frame": {
+        "name": "首帧"
+      },
+      "last_frame": {
+        "name": "尾帧"
+      },
+      "reference_images": {
+        "name": "多参图（有序，最多 9 张）"
+      },
+      "reference_video": {
+        "name": "参考视频（分析）"
+      },
+      "reference_audio": {
+        "name": "参考音频（本地节拍）"
+      },
+      "provider_config": {
+        "name": "共享写词渠道"
+      },
+      "target_channel": {
+        "name": "目标入口",
+        "tooltip": "comfy 本机 / web 网页 / api 官方开发者 / zzai 真真 / vibex 参考生视频。不是写词渠道。"
+      },
+      "task_type": {
+        "name": "任务",
+        "tooltip": "auto 根据接线判断。first 首帧；first_last 首尾；last 仅尾；reference 多参；reconstruct 拆片写词；revise 局改；analyze 只分析。"
+      },
+      "duration_seconds": {
+        "name": "交付秒数（0 自动）",
+        "tooltip": "交付时长。0 从创意读取，无明确时长按 10 秒。超过 45 秒先切换到 segments。"
+      },
+      "shot_count": {
+        "name": "镜头数 SHOTS（0 自动）",
+        "tooltip": "1 为一镜到底。segments 下为每条镜数，与提示词条数和导出序号无关。"
+      },
+      "total_chars": {
+        "name": "总目标字数（0 自动）"
+      },
+      "split_mode": {
+        "name": "输出方式",
+        "tooltip": "single 只写一条。segments 输出多段计划，由当前段号选择正文。"
+      },
+      "prompt_count": {
+        "name": "提示词条数（0 自动分段）"
+      },
+      "active_part": {
+        "name": "当前输出段号（非镜数）"
+      },
+      "output_language": {
+        "name": "输出语言"
+      },
+      "director_profile": {
+        "name": "导演模式",
+        "tooltip": "auto 自动 / subtle 克制表演 / action 动作 / vfx 特效 / mv 声画 / faithful 忠于原稿。"
+      },
+      "performance_mode": {
+        "name": "表情 / 表演强化"
+      },
+      "api_mode": {
+        "name": "写词渠道",
+        "tooltip": "只选择写词模型。本地 GGUF 默认不联网。T8 Offline 仅为已写好的逐镜文稿排版。"
+      },
+      "local_model": {
+        "name": "本地 GGUF 主模型"
+      },
+      "local_mmproj": {
+        "name": "视觉投影器"
+      },
+      "ai_workshop_model": {
+        "name": "工坊模型"
+      },
+      "custom_model": {
+        "name": "自定义模型 ID"
+      },
+      "openai_base_url": {
+        "name": "OpenAI 兼容地址"
+      },
+      "api_key": {
+        "name": "写词 API Key"
+      },
+      "image_roles": {
+        "name": "逐图用途（如 image1:人物）",
+        "tooltip": "每行一个已接图号与用途，如 image1:服装。拆分首尾请改接独立首尾端口。"
+      },
+      "analysis_only_images": {
+        "name": "参考图仅分析，不作为下游多参"
+      },
+      "original_prompt": {
+        "name": "待修原稿 / 分析脚本"
+      },
+      "edit_range": {
+        "name": "返修交付区间（如 4–6）"
+      },
+      "edit_excerpt": {
+        "name": "或：精确定位唯一原句"
+      },
+      "include_next_beat": {
+        "name": "允许联动修正下一镜"
+      },
+      "revision_output": {
+        "name": "返修输出"
+      },
+      "keep": {
+        "name": "短片保留",
+        "tooltip": "free 自由裁取 / first 保首 / last 保尾 / both 保双端，后期建议只变画面速度。"
+      },
+      "trim_start": {
+        "name": "自由裁取起点秒数（-1 自动）",
+        "tooltip": "仅用于短片 free。-1 自动，0 从生成视频起点取。"
+      },
+      "ratio": {
+        "name": "目标画幅"
+      },
+      "resolution": {
+        "name": "目标分辨率"
+      },
+      "sound_mode": {
+        "name": "声音策略"
+      },
+      "bpm": {
+        "name": "指定 BPM（0 按音轨估算）"
+      },
+      "beat_offset": {
+        "name": "首拍位置（秒）"
+      },
+      "beat_notes": {
+        "name": "乐句 / 卡点说明"
+      },
+      "measure_audio": {
+        "name": "本地测音频起音（不发送原始音频）"
+      },
+      "cut_times": {
+        "name": "交付切点（秒，用逗号分隔）"
+      },
+      "system_prompt": {
+        "name": "附加系统提示词"
+      },
+      "constraints": {
+        "name": "硬性约束 / 禁改项"
+      },
+      "locked_text": {
+        "name": "逐字保留（一行一项）"
+      },
+      "reference_context": {
+        "name": "素材与角色说明"
+      },
+      "skill_mode": {
+        "name": "导演规则来源",
+        "tooltip": "auto 优先校验本机授权资料；builtin 内置规则；verified 检查本机资料。私有章节不发送云端。"
+      },
+      "chapter": {
+        "name": "导演章节（可选 X02–X522）"
+      },
+      "rewrite_mode": {
+        "name": "改写力度"
+      },
+      "quality_mode": {
+        "name": "质量检查",
+        "tooltip": "check 仅检查；repair 允许一次额外的写词修正（云端可能收费）；off 关闭建议，不关闭素材保护。"
+      },
+      "media_policy": {
+        "name": "给写词模型的素材",
+        "tooltip": "visual 使用图片或视频抽帧；description_only 只按文字说明；original_video 为含声原片，须单独同意。"
+      },
+      "allow_cloud_media": {
+        "name": "允许发送画面给写词渠道（原片可能含声）"
+      },
+      "allow_multiple_calls": {
+        "name": "允许多次云端写词（分段 / 长镜表）"
+      },
+      "local_context_size": {
+        "name": "本地上下文"
+      },
+      "local_max_tokens": {
+        "name": "本地最大输出 Token"
+      },
+      "local_think_mode": {
+        "name": "本地思考"
+      },
+      "local_reasoning_effort": {
+        "name": "本地推理强度"
+      },
+      "local_video_sample_fps": {
+        "name": "视频抽帧 FPS"
+      },
+      "local_unload_policy": {
+        "name": "模型卸载"
+      },
+      "local_comfy_memory_policy": {
+        "name": "显存策略"
+      },
+      "seed": {
+        "name": "写词种子"
+      },
+      "recovery_slot": {
+        "name": "恢复位置（内部）"
+      },
+      "recovery_action": {
+        "name": "恢复动作（内部）"
+      },
+      "performance_director_config": {
+        "name": "表演导演"
+      },
+      "character_performance_bible": {
+        "name": "角色表演圣经"
+      },
+      "storyboard_director_config": {
+        "name": "分镜导演"
+      },
+      "combat_camera_config": {
+        "name": "战斗运镜"
+      },
+      "color_style_config": {
+        "name": "色彩风格"
+      },
+      "creator_style_config": {
+        "name": "创作者风格"
+      },
+      "speech_reference": {
+        "name": "语音 / 字幕参考"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "当前提示词 / 分析"
+      },
+      "1": {
+        "name": "生成设置 JSON"
+      },
+      "2": {
+        "name": "素材绑定 JSON"
+      },
+      "3": {
+        "name": "逐镜与分段 JSON"
+      },
+      "4": {
+        "name": "增强报告 JSON"
+      }
+    }
   }
 }

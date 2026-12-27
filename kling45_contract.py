@@ -1,0 +1,584 @@
+"""Kling 4.5 writing contract: routes, materials and one generation/delivery clock.
+
+This module is independent of Comfy, the writing provider, and video submission.
+All public times are seconds. Windows are half-open, including for a local edit.
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+from decimal import Decimal, ROUND_CEILING, ROUND_HALF_UP
+
+NODE_ID = "Kling45PromptEnhancerT8"
+OFFLINE = "T8 Offline"
+CHANNELS = {"comfy": 3, "web": 3, "api": 3, "zzai": 4, "vibex": 3}
+TASKS = ("auto", "text", "first", "first_last", "last", "reference", "reconstruct", "revise", "analyze")
+RATIOS = ("adaptive", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9")
+PROFILES = ("auto", "subtle", "action", "vfx", "mv", "faithful")
+TEXT_FIELDS = ("prompt", "system_prompt", "constraints", "locked_text", "reference_context",
+               "image_roles", "original_prompt", "edit_range", "edit_excerpt", "chapter",
+               "cut_times", "beat_notes")
+SENSITIVE = re.compile(
+    r"(?i)(?:\b(?:sk-|hf_|ghp_|github_pat_)[a-z0-9_-]{16,}|\bBearer\s+[\w.-]{12,}"
+    r"|data:[^;\s]+;base64,|[?&](?:x-amz-signature|x-oss-signature|signature|access_token|api_key)="
+    r"|(?:https?://)[^/\s]+:[^/\s]+@|(?:^|\s)[A-Za-z]:[\\/][^\n]+)")
+D = Decimal
+ZERO = D(0)
+Q = D("0.000001")
+
+
+def encode(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
+def field(v, name, default, allowed):
+    raw = v.get(name)
+    value = default if raw is None or raw == "" else raw
+    if value not in allowed:
+        raise ValueError(f"Kling 4.5: invalid {name}.")
+    return value
+
+
+def number(value, lo, hi, name, *, integer=False):
+    if isinstance(value, bool):
+        raise ValueError(f"{name}: expected a number")
+    try:
+        x = D(str(value))
+    except (ValueError, ArithmeticError) as exc:
+        raise ValueError(f"{name}: expected a number") from exc
+    if not x.is_finite() or not lo <= x <= hi or (integer and x != int(x)):
+        raise ValueError(f"{name}: {lo}–{hi}" + (" (integer)" if integer else ""))
+    return int(x) if integer else x.quantize(Q, rounding=ROUND_HALF_UP)
+
+
+def seconds(value):
+    v = D(str(value)).quantize(Q, rounding=ROUND_HALF_UP)
+    return int(v) if v == int(v) else float(v)
+
+
+def validate_text(v):
+    for name in TEXT_FIELDS:
+        value = v.get(name)
+        if value is None:
+            continue
+        if not isinstance(value, str) or len(value) > 100000 or "\x00" in value or SENSITIVE.search(value):
+            raise ValueError(f"{name}: remove credentials, signed links, local paths or overlong content.")
+    if not (v.get("prompt") or "").strip() and v.get("task_type") not in ("reconstruct", "analyze"):
+        raise ValueError("请输入创意或修改要求 / Enter a creative brief or revision request.")
+
+
+_QUOTE = {"“": "”", "「": "」", "『": "』", "‘": "’", '"': '"', "'": "'"}
+
+
+def _quotes(text):
+    """Return outer ranges. Keep contractions, possessives and feet marks out of the quote stack."""
+    stack = []
+    escaped = False
+    start = 0
+    for i, c in enumerate(text):
+        if escaped:
+            escaped = False
+            continue
+        if c == "\\":
+            escaped = True
+            continue
+        if stack and c == stack[-1]:
+            if c in "'’" and i+1 < len(text) and text[i+1].isascii() and text[i+1].isalpha():
+                continue
+            stack.pop()
+            if not stack:
+                yield start, i+1
+        elif c in _QUOTE:
+            if c == "'" and i and text[i-1].isascii() and text[i-1].isalnum():
+                continue
+            if not stack:
+                start = i
+            stack.append(_QUOTE[c])
+    if stack:
+        yield start, None
+
+
+def unquoted(text):
+    """Mask speech for planning; offsets in the original string must remain valid."""
+    masked = list(text)
+    broken = False
+    for start, stop in _quotes(text):
+        broken = stop is None
+        for i in range(start, len(text) if broken else stop):
+            if text[i] not in "\r\n":
+                masked[i] = " "
+    return "".join(masked), broken
+
+
+_SPEECH = re.compile(
+    r"(?:台词|对白|原话|旁白|画外音|念白|[说喊问唱答读念叫](?:道|了声|了句|出|着)?|回答|低语|耳语|嘀咕|开口|"
+    r"\b(?:says?|said|asks?|asked|whispers?|shouts?|replies|dialogue|voice[- ]?over|narration))"
+    r"\s*[,，:：]?\s*$", re.I)
+_SPEAKER = re.compile(
+    r"(?:^|[\r\n。；;])\s*(?!(?:场景|旁注|指令|标题|译文|示例|风格|画面|片名|镜头|建议|片段|要求|注释|"
+    r"prompt|title|scene|caption|example|style|text|camera|shot)\s*[:：])"
+    r"(?:[\u3400-\u9fff]{1,6}|[A-Z][A-Za-z-]{1,22}(?: [A-Z][A-Za-z-]{1,22})?)\s*[:：]\s*$", re.I)
+_NEGATIVE = re.compile(
+    r"(?:不要|不许|禁止|去掉|删除|不再|别|避免|没(?:有)?|不是|不加|不说|do not|don't|never|remove|delete|no )"
+    r"[^，。；!?;\n]{0,16}$", re.I)
+_CHANGE_LINE = re.compile(
+    r"翻译|译为|译成|(?<!不)(?:修改|改写|改|换掉|换|删掉|删除|去掉|重写|调整|替换)(?:人物|角色|他|她|的|原|这句|这段|\s){0,5}"
+    r"(?:台词|对白|原话|旁白|画外音|话|口播)|(?:台词|对白|旁白|画外音)(?:要|请|需要)?(?:改|换|替|删|去掉)"
+    r"|\b(?:translate|translation|(?:replace|remove|change|edit|modify|rewrite) (?:the )?(?:line|dialogue|words|voiceover))\b", re.I)
+
+
+def spoken_words(text):
+    """Only explicit utterances, not titles, screen directions or arbitrary examples in quotes."""
+    result = []
+    for start, stop in _quotes(text):
+        if stop is None:
+            break
+        lead = text[max(0, start-42):start]
+        words = text[start+1:stop-1]
+        if (words.strip() and (_SPEECH.search(lead) or _SPEAKER.search(lead)) and not _NEGATIVE.search(lead)
+                and not re.match(r"\s*(?:改[为成]|换[为成]|替换为|instead of\b)", text[stop:stop+20], re.I)):
+            result.append(words)
+    return result
+
+
+def _protected(v, brief, plain, revision, warnings):
+    manual = [x.strip() for x in (v.get("locked_text") or "").splitlines() if x.strip()]
+    change = bool(_CHANGE_LINE.search(plain))
+    if revision:
+        if change and re.search(r"台词不变|台词原样|不改台词|keep (?:all )?(?:the )?dialogue", plain, re.I):
+            warnings.append("dialogue_edit_conflict_review")
+            change = False
+        # Only an utterance inside a replaced span needs to be regenerated. Neighbours are spliced verbatim.
+        if any(unquoted(old)[1] for _, _, old in revision["chunks"]) and "unbalanced_quotes_review" not in warnings:
+            warnings.append("unbalanced_quotes_review")
+        revision["keep_lines"] = [list(dict.fromkeys(
+            ([] if change else spoken_words(old)) + [word for word in manual if word in old]
+        )) for _, _, old in revision["chunks"]]
+        auto = []
+    elif change or v.get("task_type") == "analyze":
+        auto = []
+    else:
+        auto = spoken_words(brief)
+        if v.get("sound_mode") == "silent" and auto:
+            warnings.append("silent_dialogue_review")
+            auto = []
+    return list(dict.fromkeys(manual+auto))
+
+
+def collect_images(v):
+    group = v.get("reference_images") or {}
+    if not isinstance(group, dict):
+        raise ValueError("reference_images must be an ordered set of image sockets.")
+    images = {}
+    for key, value in [*group.items(), *((k, x) for k, x in v.items() if k.startswith("reference_images."))]:
+        if value is None:
+            continue
+        slot = key.rsplit(".", 1)[-1]
+        if not re.fullmatch(r"image[1-9]", slot) or slot in images:
+            raise ValueError("参考图限 1–9 路，不能重复 / Invalid or duplicate image socket.")
+        images[slot] = value
+    return dict(sorted(images.items()))
+
+
+def _roles(raw, slots):
+    """Accept lines in connected order or explicit stable socket keys; never renumber a user key."""
+    text = (raw or "").strip()
+    if not text:
+        return {}
+    def pairs(entries):
+        if len(dict(entries)) != len(entries):
+            raise ValueError("重复的素材编号 / Duplicate image role")
+        return dict(entries)
+    if text.startswith("{"):
+        data = json.loads(text, object_pairs_hook=pairs)
+    else:
+        entries = []
+        for index, line in enumerate(s for s in text.splitlines() if s.strip()):
+            match = re.match(r"^\s*(?:image|图)\s*([1-9])\s*[:：=]\s*(.*)$", line, re.I)
+            if match:
+                entries.append(("image" + match[1], match[2]))
+            elif re.match(r"^\s*@?(?:image|图)[_\s]*\d+\s*[:：=]", line, re.I):
+                raise ValueError("请用已连接的端口号 image1–image9 标注用途，而非下游引用编号。")
+            elif index < len(slots):
+                entries.append((slots[index], line.strip()))
+            else:
+                raise ValueError("图片用途条数超过已连接的参考图数。")
+        data = pairs(entries)
+    if (not isinstance(data, dict) or set(data) - set(slots)
+            or any(not isinstance(x, str) or not x.strip() or len(x) > 300 for x in data.values())):
+        raise ValueError("请按已连接端口填写图片用途 / Check image roles and socket numbers.")
+    return {k: x.strip() for k, x in data.items()}
+
+
+def bind(v, channel, operation, warnings):
+    images = collect_images(v)
+    frames = {k: v[k] for k in ("first_frame", "last_frame") if v.get(k) is not None}
+    loaded = {**frames, **images}
+    for k in ("reference_video", "reference_audio"):
+        if v.get(k) is not None:
+            loaded[k] = v[k]
+    if not images and (v.get("image_roles") or "").strip():
+        warnings.append("unused_image_roles_no_reference_connected")
+    roles = _roles(v.get("image_roles"), list(images)) if images else {}
+    analysis = bool(v.get("analysis_only_images", False)) or operation == "analyze"
+    temporal = "first_last" if len(frames) == 2 else ("first" if "first_frame" in frames else "last" if frames else None)
+    if operation == "analyze" and not loaded and not (v.get("original_prompt") or "").strip():
+        raise ValueError("拆解分析需要素材或原稿 / Analysis requires media or a script.")
+    if operation == "reconstruct" and not (images or frames or "reference_video" in loaded):
+        raise ValueError("拆片写词请接入视频或参考画面 / Provide reference footage or frames.")
+    if frames and images and not analysis:
+        raise ValueError("首尾帧与多参不能混用；如仅辅助写词，请启用「参考图仅分析」。")
+    mode = temporal or ("reference" if images and not analysis else "text")
+    if operation in {"first", "first_last", "last", "reference", "text"} and mode != operation:
+        raise ValueError("任务与素材端口不一致：请检查首尾帧和参考图用途，或选择自动。")
+    if mode == "last" and channel != "comfy" and operation != "analyze":
+        raise ValueError("所选入口不支持只给尾帧；请补首帧。")
+    if mode == "last" and channel == "comfy":
+        warnings.append("last_only_supported_by_local_host_not_confirmed_by_service")
+    if mode == "reference" and channel not in ("api", "vibex", "zzai"):
+        raise ValueError("此入口不支持独立多参，请切换 API / 真真 / Vibex，或明确选「参考图仅分析」。")
+    if mode == "reference" and operation == "auto" and len(images) > 1 and len(roles) != len(images):
+        raise ValueError("请给每张图标明用途，或选择「多参」确认它们并非首尾帧。")
+    if mode == "reference" and len(roles) != len(images):
+        warnings.append("unassigned_image_roles_no_identity_inference")
+    if channel == "vibex":
+        warnings.append("verify_current_vibex_workspace_and_image_bindings")
+    if mode == "reference" and channel == "api":
+        warnings.append("check_opening_for_reference_grid")
+    bindings, seq = [], 0
+    for slot, value in loaded.items():
+        kind = "video" if slot == "reference_video" else "audio" if slot == "reference_audio" else "image"
+        if kind == "image":
+            shape = getattr(value, "shape", ())
+            if len(shape) != 4 or shape[0] != 1 or min(shape[1:3]) < 1 or shape[3] not in (3, 4):
+                raise ValueError("每路接一张 IMAGE（BHWC）；请将多图批次拆到独立端口。")
+            if slot in frames and channel == "comfy":
+                h, w = shape[1:3]
+                if min(h, w) < 300 or not 0.4 <= w/h <= 2.5:
+                    warnings.append("comfy_frame_dimensions_need_resize")
+        use = operation != "analyze" and (slot in frames or (slot in images and mode == "reference"))
+        ref, identifier = "", ""
+        if use:
+            seq += 1
+            identifier = f"image_{seq}"
+            if mode == "reference":
+                ref = (("Image " if v.get("output_language") == "English" else "图") + str(seq)
+                       if channel == "zzai" else "@" + identifier)
+            elif channel == "comfy":
+                ref = f"@Image{seq}"
+        role = roles.get(slot) or (slot if slot in frames or kind != "image" else "")
+        bindings.append(dict(slot=slot, kind=kind, role=role, index=seq if use else None,
+                             id=identifier, ref=ref, downstream=use,
+                             input_role=(slot if slot in frames else "refer_image") if use else "analysis"))
+    return mode, bindings, loaded
+
+
+def clock(delivery, channel, keep, start_override=-1):
+    """The single authority for downstream seconds, shot windows and sound/edit mapping."""
+    duration = number(delivery, 1, 45, "delivery")
+    if keep not in ("free", "first", "last", "both") or channel not in CHANNELS:
+        raise ValueError("Invalid timing profile")
+    gen = max(CHANNELS[channel], int(duration.to_integral_value(rounding=ROUND_CEILING)))
+    gap = D(gen) - duration
+    start = {"free": min(D("0.5"), gap/2), "first": ZERO, "last": gap, "both": ZERO}[keep]
+    if start_override != -1:
+        if keep != "free":
+            raise ValueError("自定义裁取起点仅适用于自由留窗，请恢复为 -1 或选择 free。")
+        start = number(start_override, 0, gap, "trim_start")
+    end = D(gen) if keep == "both" else start + duration
+    return dict(delivery_seconds=seconds(duration), duration=gen, keep=keep,
+                keep_window=[seconds(start), seconds(end)], picture_speed=seconds((end-start)/duration),
+                audio_retime=False, review_sync=(keep == "both" and gap > 0))
+
+
+def _parse_seconds(value):
+    parts = value.strip().lower().rstrip("s秒").strip().split(":")
+    if len(parts) > 2 or not re.fullmatch(r"\d+(?:\.\d+)?", parts[-1]):
+        raise ValueError("使用秒或 mm:ss.s / Expected seconds or mm:ss.s")
+    last = number(parts[-1], 0, 3600, "seconds")
+    if len(parts) == 1:
+        return last
+    if not parts[0].isdigit() or last >= 60:
+        raise ValueError("Invalid mm:ss.s")
+    return D(int(parts[0])*60) + last
+
+
+_STAMP = r"(?:\d{1,2}:)?\d+(?:\.\d+)?(?:[ \t]*[s秒])?"
+_INTERVAL = re.compile(rf"({_STAMP})\s*(?:到|至|~|～|–|—|-|→|->)\s*({_STAMP})", re.I)
+
+
+_PREFIX = re.compile(r"^[ \t]*(?:[-•*]\s*)?(?:(?:(?:镜头?|shot)\s*#?\s*[0-9一二三四五六七八九十百]+|第[0-9一二三四五六七八九十百]+镜头?)[ \t:：、,.]*)?[ \t\[【(（]*$", re.I)
+
+
+def line_stamp(line):
+    """A time range must lead a shot. Scores, dialogue and numbers within actions are not timestamps."""
+    region = line[:80]
+    stamp = _INTERVAL.search(region)
+    if not stamp or not _PREFIX.fullmatch(region[:stamp.start()]):
+        return None
+    # Bare ranges without time units require a label, brackets or colon ("2-4 apples" is not a shot).
+    if not re.search(r"[:秒s]", stamp[0], re.I) and not (
+            re.search(r"镜|shot|\[|【|\(|（", region[:stamp.start()], re.I)
+            or re.match(r"\s*[:：\]】)）]", line[stamp.end():])):
+        return None
+    return stamp
+
+
+def _script_table(brief):
+    """Only an unambiguous, ordered clock starting at zero can supply missing cuts."""
+    table = []
+    for line in brief.splitlines():
+        stamp = line_stamp(line)
+        if stamp is None:
+            if table and line.strip():
+                return []
+            continue
+        try:
+            a, b = map(_parse_seconds, stamp.groups())
+        except (ValueError, ArithmeticError):
+            return []
+        content = line[stamp.end():].lstrip(" \t]】)）:：、,.，")
+        if a != (table[-1][1] if table else 0) or b <= a or not content or len(table) == 120:
+            return []
+        table.append((a, b, content))
+    return table if len(table) > 1 and table[-1][1] >= 1 else []
+
+
+def _revision(v):
+    original = v.get("original_prompt") or ""
+    if not original.strip():
+        raise ValueError("局部返修需要原稿 / Revision requires the original prompt.")
+    excerpt = v.get("edit_excerpt") or ""
+    requested = (v.get("edit_range") or "").strip()
+    if excerpt and requested:
+        raise ValueError("请只选修订时段或原句之一。")
+    if excerpt:
+        if original.count(excerpt) != 1:
+            raise ValueError("请提供原稿中唯一匹配的待改原句。")
+        start = original.index(excerpt)
+        return {"source": original, "chunks": [(start, start+len(excerpt), excerpt)],
+                "intervals": [], "total": None, "all_count": None}
+    match = _INTERVAL.fullmatch(requested) if requested else _INTERVAL.search(unquoted(v["prompt"])[0])
+    if not match:
+        raise ValueError("填写返修区间（例 4–6），或提供唯一的待改原句。")
+    lo, hi = map(_parse_seconds, match.groups())
+    if hi <= lo:
+        raise ValueError("结束时间必须晚于开始。")
+    rows, cursor = [], 0
+    for line in original.splitlines(keepends=True):
+        stamp = line_stamp(line)
+        if stamp:
+            start, end = map(_parse_seconds, stamp.groups())
+            # Preserve the exact shot label, punctuation, whitespace and all unedited lines.
+            label = re.match(r"[\s\]】)）:：、,.，]*(?:(?:镜头|镜|shot)\s*[\d一二三四五六七八九十]+[：:,，、. ]*)?",
+                             line[stamp.end():], re.I)
+            a = cursor + stamp.end() + label.end()
+            b = cursor + len(line.rstrip())
+            if a >= b or end <= start or (rows and start < rows[-1][1]):
+                raise ValueError("原稿时间行须递增且每行含正文；也可改用原句定位。")
+            rows.append((start, end, a, b, original[a:b]))
+        cursor += len(line)
+    chosen = [i for i, (a, b, *_) in enumerate(rows) if a < hi and b > lo]
+    if not chosen or hi > rows[-1][1] or lo < rows[0][0]:
+        raise ValueError("无法按时段定位原稿。请逐镜标时间，或粘贴需要修改的原句。")
+    if v.get("include_next_beat") and chosen[-1]+1 < len(rows):
+        chosen.append(chosen[-1]+1)
+    return {"source": original, "chunks": [rows[i][2:] for i in chosen],
+            "intervals": [[seconds(x) for x in rows[i][:2]] for i in chosen],
+            "total": rows[-1][1], "all_count": len(rows), "requested": [seconds(lo), seconds(hi)]}
+
+
+def _schedule(timing, count, custom):
+    duration = D(str(timing["delivery_seconds"]))
+    left, right = map(lambda x: D(str(x)), timing["keep_window"])
+    if custom:
+        points = [_parse_seconds(x) for x in re.split(r"[,，;；\s]+", custom.strip()) if x]
+        if not points or points[0] != 0:
+            points.insert(0, ZERO)
+        if points[-1] != duration:
+            points.append(duration)
+        if len(points) != count+1 or any(a >= b for a, b in zip(points, points[1:])):
+            raise ValueError("切点须按交付秒数递增，个数须与镜头数匹配。")
+    else:
+        # Slightly longer orienting and landing beats rather than a rigid slideshow.
+        weights = [12 if i in (0, count-1) else (9 if i % 2 else 10) for i in range(count)]
+        grid = D("0.01") if duration/count >= D("0.02") else D("0.0001")
+        points = [ZERO] + [(duration*sum(weights[:i])/sum(weights)).quantize(grid, rounding=ROUND_HALF_UP)
+                           for i in range(1, count)] + [duration]
+    visible = [left+(right-left)*p/duration for p in points]
+    generated = [ZERO, *visible[1:-1], D(timing["duration"])]
+    return [{"number": i+1,
+             "generation": list(map(seconds, generated[i:i+2])),
+             "visible": list(map(seconds, visible[i:i+2])),
+             "delivery": list(map(seconds, points[i:i+2]))} for i in range(count)]
+
+
+_NUM = r"(?:[0-9]+(?:\.[0-9]+)?|[零一二两三四五六七八九十百]{1,6})"
+
+
+def _quantity(raw):
+    if raw[0].isdigit():
+        return D(raw)
+    digits = "零一二三四五六七八九"
+    raw = raw.replace("两", "二")
+    result = value = 0
+    for c in raw:
+        if c in "十百":
+            result += (value or 1)*(10 if c == "十" else 100)
+            value = 0
+        else:
+            value = digits.index(c)
+    return D(result+value)
+
+
+def _count_brief(text):
+    if re.search(r"(?<!不要)(?<!不是)(?<!取消)(?<!不用)一镜到底|(?<!not )(?<!no )\b(?:single (?:continuous )?(?:take|shot)|one[- ]take)\b", text, re.I):
+        return 1
+    for match in re.finditer(rf"(?<![\d.第\-–至到])({_NUM})\s*(?:个?镜头|镜(?!头|到|片|子|面|像|位)|shots?\b|cuts?\b)", text, re.I):
+        if re.search(r"(?:第|最后|倒数|前|后|下|上|每|另|开始|开头|不要|不是|而非|不需|no|not|first|last|next|previous|镜头\s*|shots?)\s*$", text[:match.start()], re.I):
+            continue
+        value = _quantity(match[1])
+        if value == int(value) and (value or "cut" in match[0].lower()):
+            return int(value)+int("cut" in match[0].lower())
+    return 0
+
+
+def _hint_duration(text):
+    """Prefer explicit totals. Timecodes, cue positions and held beats are not a running time."""
+    alternatives = []
+    for m in re.finditer(rf"(?<![\d.])({_NUM})\s*(?:秒|s(?:ec(?:ond)?s?)?(?![a-z]))", text, re.I):
+        prev, after = text[max(0, m.start()-26):m.start()].strip(), text[m.end():m.end()+10].strip()
+        value = _quantity(m[1])
+        if re.search(r"(?:总长|[总全]时长|全片|共计?|时长|duration|runtime|total)\s*(?:为|是|约|[:：=])?$", prev, re.I):
+            return number(value, 1, 3600, "duration")
+        if re.search(r"(?:[第前后每到至:：\-–—~～]|最后|先等|等|停|停留|停顿|等待|延迟|持续|不要|不需|不是|只剩|倒计时|保留|静止|定格|每镜|倒数|保持|(?:\bat|\bafter|\bfor|\blast|\bfirst|\bhold|\buntil|\bper))$", prev, re.I):
+            continue
+        if re.match(r"(?i)(?:后|前|时|内|处|再|至|到|钟?[的地]?停|钟?[的地]?静止|[-~–—～]|later\b|into\b|remaining\b|each\b)", after):
+            continue
+        if value >= 1:
+            alternatives.append(value)
+    if len(set(alternatives)) == 1:
+        return number(alternatives[0], 1, 3600, "duration")
+    return ZERO
+
+
+def _part_lengths(total, n):
+    # For whole seconds give any remainder to the first parts; never create a one-frame tail.
+    if total == int(total):
+        q, r = divmod(int(total), n)
+        return [D(q + int(i < r)) for i in range(n)]
+    boundaries = [(total*i/n).quantize(Q, rounding=ROUND_HALF_UP) for i in range(n+1)]
+    return [b-a for a, b in zip(boundaries, boundaries[1:])]
+
+
+def prepare(v):
+    validate_text(v)
+    channel = field(v, "target_channel", "comfy", CHANNELS)
+    op = field(v, "task_type", "auto", TASKS)
+    lang = field(v, "output_language", "中文", ("中文", "English"))
+    profile = field(v, "director_profile", "auto", PROFILES)
+    ratio = field(v, "ratio", "adaptive", RATIOS)
+    resolution = field(v, "resolution", "480p", ("480p", "1080p"))
+    quality = field(v, "quality_mode", "check", ("check", "repair", "off"))
+    split = field(v, "split_mode", "single", ("single", "segments"))
+    keep = field(v, "keep", "auto", ("auto", "first", "last", "both", "free"))
+    brief = (v.get("prompt") or "").strip()
+    plain, broken = unquoted(brief)
+    warnings = ["unbalanced_quotes_review"] if broken else []
+    mode, bindings, loaded = bind(v, channel, op, warnings)
+    if keep == "auto":
+        keep = {"first": "first", "first_last": "both", "last": "last"}.get(mode, "free")
+    revision = _revision(v) if op == "revise" else None
+    explicit = number(v.get("duration_seconds", 0), 0, 3600, "duration_seconds")
+    locked = _protected(v, brief, plain, revision, warnings)
+    script = _script_table(brief) if not revision and op != "analyze" and not broken else []
+    inferred = script[-1][1] if script else _hint_duration(plain) if not revision else ZERO
+    if revision and revision["total"]:
+        if explicit and explicit != revision["total"]:
+            raise ValueError("局改不能改变原稿总长 / Keep the script duration.")
+        explicit = revision["total"]
+    if explicit and inferred and explicit != inferred:
+        warnings.append("duration_control_overrides_brief")
+    if not explicit and not inferred:
+        warnings.append("assumed_10_seconds")
+    total = explicit or inferred or D(10)
+    if not 1 <= total <= 3600:
+        raise ValueError("交付时长为 1–3600 秒。")
+    count = number(v.get("prompt_count", 0), 0, 100, "prompt_count", integer=True) if split == "segments" else 1
+    count = count or math.ceil(total/45)
+    if total > 45*count or total < count:
+        raise ValueError("单条交付为 1–45 秒；请明确选择分段并调整提示词条数（0 自动）。")
+    if count > 1 and (revision or op == "analyze" or mode in {"first", "last", "first_last"}):
+        raise ValueError("端点、返修与分析按单条处理；分段时请分别指定每段端点。")
+    if count > 1 and (v.get("cut_times") or "").strip():
+        raise ValueError("精确切点仅作用于单条，请按段分别提供。")
+    shots = number(v.get("shot_count", 0), 0, 120, "shot_count", integer=True)
+    inferred_shots = len(script) or (_count_brief(plain) if not revision else 0)
+    if inferred_shots > 120 and not shots:
+        raise ValueError("单段最多 120 镜；请明确分段。")
+    if shots and inferred_shots and shots != inferred_shots:
+        warnings.append("shot_control_overrides_brief")
+    if count > 1 and inferred_shots and not shots:
+        raise ValueError("多条计划请在每段镜数中明确分配镜头，避免把全片镜数重复到每段。")
+    custom = (v.get("cut_times") or "").strip()
+    if script and (count != 1 or total != inferred or shots and shots != len(script) or custom):
+        warnings.append("controls_override_script_timeline")
+        script = []
+        if custom:
+            inferred_shots = 0
+    if script:
+        custom = ",".join(str(seconds(row[1])) for row in script[:-1])
+    shots = shots or inferred_shots
+    if custom and not shots:
+        marks = [_parse_seconds(x) for x in re.split(r"[,，;；\s]+", custom) if x]
+        if not marks:
+            raise ValueError("请提供有效切点。")
+        shots = len(marks)+1-int(marks[0] == 0)-int(marks[-1] == total)
+        if not 1 <= shots <= 120:
+            raise ValueError("Invalid cut count.")
+    if revision and shots and revision["all_count"] is None:
+        warnings.append("excerpt_preserves_unknown_shot_count")
+    if revision and (custom or (shots and revision["all_count"] is not None and shots != revision["all_count"])):
+        raise ValueError("局部返修保留原镜数和切点，请将镜头数设为自动。")
+    if keep == "free" and mode in {"first", "last", "first_last"}:
+        warnings.append("free_crop_may_discard_keyframes")
+    active = number(v.get("active_part", 1) if count > 1 else 1, 1, count, "active_part", integer=True)
+    chars = number(v.get("total_chars", 0), 0, 100000, "total_chars", integer=True)
+    if profile == "auto" and re.search(r"音乐录像|编舞|随(?:着)?节拍|舞蹈卡点|卡点|舞曲|\b(?:MV|music video|choreograph\w*|K[- ]?pop)\b", plain, re.I):
+        profile = "mv"
+    parts, elapsed = [], ZERO
+    for i, length in enumerate(_part_lengths(total, count)):
+        timing = clock(length, channel, keep, v.get("trim_start", -1))
+        if timing["review_sync"]:
+            warnings.append("both_endpoints_picture_retime_review_audio")
+        n = shots or (1 if length <= 8 else min(12, max(2, round(float(length)/(4 if profile == "mv" else 6)))))
+        if revision:
+            n = len(revision["chunks"])
+            if n > 120:
+                raise ValueError("请缩小返修范围。")
+        if length/n < 1:
+            warnings.append("rapid_cuts_review_legibility")
+        schedule = _schedule(timing, n, custom)
+        if revision and revision["intervals"]:
+            for row, span in zip(schedule, revision["intervals"]):
+                row["delivery"] = span
+                a, b = timing["keep_window"]
+                row["visible"] = row["generation"] = [round(a+(b-a)*x/float(length), 6) for x in span]
+        parts.append({"part": i+1, "offset": seconds(elapsed), "timing": timing, "shots": schedule,
+                      "target_chars": chars//count+int(i < chars % count)})
+        elapsed += length
+    if mode in ("first", "last", "first_last"):
+        ratio = None
+    elif ratio == "adaptive" and channel not in ("vibex", "web"):
+        ratio = "16:9"
+    script_lines = [line for _, _, line in script]
+    if script_lines and op != "analyze":
+        row_locks = [[word for word in spoken_words(line) if word in locked] for line in script_lines]
+    else:
+        row_locks = revision["keep_lines"] if revision else []
+    return dict(channel=channel, operation=op, mode=mode, language=lang, profile=profile,
+                brief=brief, plain=plain, bindings=bindings, parts=parts, revision=revision,
+                total=seconds(total), active=active, total_chars=chars, ratio=ratio,
+                resolution=resolution, quality=quality, warnings=list(dict.fromkeys(warnings)),
+                locked=locked, script=script_lines, row_locks=row_locks), loaded

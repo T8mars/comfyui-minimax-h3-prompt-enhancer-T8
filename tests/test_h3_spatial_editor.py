@@ -124,7 +124,7 @@ class SpatialEditorTests(unittest.TestCase):
                 self.assertEqual(historical_bytes(ROOT, GIT_ROOT, name),old.replace(b'\r\n',b'\n'),name)
         import sys
         nodes=asyncio.run(asyncio.run(sys.modules[h3.__package__].comfy_entrypoint()).get_node_list())
-        self.assertEqual(len(nodes),41);self.assertEqual(nodes[32],vm.T8H3VisualMarkerConfig)
+        self.assertEqual(len(nodes),42);self.assertEqual(nodes[32],vm.T8H3VisualMarkerConfig)
         self.assertEqual(nodes[33],editor.T8H3SpatialMarkerCanvas)
         self.assertEqual([n.define_schema().node_id for n in nodes[34:36]],['MOSSAuthoringDirectorT8','MOSSAuthoringPageT8'])
 

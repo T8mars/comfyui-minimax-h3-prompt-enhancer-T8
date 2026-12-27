@@ -118,10 +118,12 @@ class MaintenanceTests(unittest.TestCase):
             marker_examples = load_tool("t8_marker_examples", "build_marker_workflows.py")
             visual_examples = load_tool("t8_visual_examples", "build_visual_style_workflows.py")
             h3_image_examples = load_tool("t8_h3_image_examples", "build_h3_image_workflows.py")
+            kling_examples = load_tool("t8_kling45_examples", "kling45_canvas.py")
         STEMS = (*directional_examples.STEMS, *quality_examples.STEMS, *camera_examples.generate(), *hybrid_examples.STEMS, *strata_examples.STEMS, *speech_examples.STEMS, *moss_examples.STEMS, *authoring_examples.STEMS, *storyboard_examples.STEMS, *marker_examples.STEMS, *visual_examples.STEMS, *h3_image_examples.STEMS)
         happywan = {f"happywan_{name}_example" for name in HAPPYWAN_EXAMPLES}
-        self.assertEqual(len(workflows), 21 + len(STEMS) + len(happywan))
-        workflows = [p for p in workflows if p.stem not in happywan]
+        self.assertEqual(kling_examples.check(), 7)
+        self.assertEqual(len(workflows), 21 + len(STEMS) + len(happywan) + len(kling_examples.STEMS))
+        workflows = [p for p in workflows if p.stem not in happywan and p.stem not in kling_examples.STEMS]
         extra = [path for path in workflows if path.stem in STEMS]
         self.assertEqual({path.stem for path in extra}, set(STEMS))
         visual_examples.check()

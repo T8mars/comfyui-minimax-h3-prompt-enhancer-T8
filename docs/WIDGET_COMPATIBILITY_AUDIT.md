@@ -14,6 +14,28 @@ reproduction shape; we have **not** deployed this branch to RunningHub.
 | `YuE2MusicPromptEnhancerT8` | Its validator checks ABC source only, not unresolved upstream music text. | Its editable fields are additionally persisted by name under `t8_yue2_widgets_v1`; reload reapplies that state. No matching failure was reproduced in the audited local contracts. |
 | `T8LyricWriter` / `T8ArrangementPlanner` | Confirmed same early-validation bug for a linked `music_idea`; fixed. A literal blank still fails early, and resolved blank text is rejected before starting a paid request. | No custom UI buttons or parallel named-widget serializer; native runtime widget order is used. No positional shift was observed in this audit. |
 
+## Kling 4.5 Prompt Enhancer (T8)
+
+`Kling45PromptEnhancerT8` is appended, not substituted for an existing node.
+`web/js/kling45_ui.mjs` keeps the saved field order independent of the
+action buttons and group picker. Named state is in
+`properties.t8_kling45_widgets_v1`; portable examples omit machine-specific
+defaults. A linked prompt is unknown during validation, not a literal blank.
+The recovery action always serializes as normal.
+
+In the installed Classic and Vue frontends, check real pointer selection of
+GGUF, direct model/projector order, collapse of **unlinked** optional ports,
+image growth, and a connected prompt and style. Inspect the local preview:
+reference socket number, thumbnail, role and proposed label must match even
+after a disconnect. Opening this dialog must never queue an upstream node
+or touch image URLs. Reload twice; compare the
+named snapshot, positional array, live values and graph-to-prompt input.
+A clone or a different workflow UUID must receive a new recovery slot.
+Queue only the text preview while another output is enabled. Verify its
+partial execution targets and history, the clipboard, and a no-model
+recovery before disconnecting. The standalone native examples can be
+checked with `python tools/kling45_canvas.py --check`.
+
 ## Required gate for each new or changed node
 
 ### 2026-12-05: Qwen Image edit follows the selected input mode

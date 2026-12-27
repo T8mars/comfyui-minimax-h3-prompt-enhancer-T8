@@ -5,6 +5,13 @@ Semantic Versioning and match the versions published to the Comfy Registry.
 
 ## [Unreleased]
 
+## [1.48.0] - 2026-12-28
+
+- Add the independent **Kling 4.5 Prompt Enhancer (T8)** with local GGUF and cloud writers, offline storyboard formatting, and five outputs for the prompt, settings, media bindings, segments and diagnostics. The node does not submit video jobs.
+- Support first/last frames, up to nine ordered reference images with roles, sampled video evidence, local audio beat analysis and targeted revisions that preserve unaffected shots.
+- Separate delivered duration, prompt count, shots per prompt and total character budget. Plan cut points and keep windows, split longer sequences and switch saved segments without a new writing request.
+- Include seven importable workflows, bilingual help, media inspection and Classic/Vue canvas support. Built-in writing rules work without the optional, separately licensed director and MV packs.
+
 ## [1.47.9] - 2026-12-27
 
 - Fix H3 first-frame language corrections returned inside an editor envelope. Preserve shot numbering and quoted text, and keep local Qwen thinking controls, special tokens, and response handling compatible across Python runtimes.

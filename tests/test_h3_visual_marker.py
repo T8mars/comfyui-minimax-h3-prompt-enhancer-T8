@@ -311,7 +311,7 @@ class VisualMarkerTests(unittest.TestCase):
         package = sys.modules[h3.__package__]
         extension = asyncio.run(package.comfy_entrypoint())
         nodes = asyncio.run(extension.get_node_list())
-        self.assertEqual(len(nodes), 41)
+        self.assertEqual(len(nodes), 42)
         self.assertEqual(nodes[32].define_schema().node_id, "T8H3VisualMarkerConfig")
         self.assertEqual(nodes[33].define_schema().node_id, "T8H3SpatialMarkerCanvas")
         self.assertEqual([n.define_schema().node_id for n in nodes[34:36]], ["MOSSAuthoringDirectorT8", "MOSSAuthoringPageT8"])

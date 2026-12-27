@@ -66,6 +66,18 @@ API 模式选 **Strata 本地服务（桥接）**，使用已经启动的 Strata
 
 # ComfyUI MiniMax-H3 / Seedance 2.0 / Music 3 / YuE2 Prompt Enhancer T8
 
+## 可灵 4.5 提示词增强器（T8）
+
+搜索 **Kling 4.5** 或 **可灵 4.5**。在节点顶部写创意、填交付秒数与镜头数，选择写词模型后点 **仅增强提示词**。第一路可以直接接 T8 显示文本。它只写词，不会替你提交可灵视频任务。
+
+- **首尾帧**决定起点与终点；**多参**接 1–9 张有序图片，每张可标注人物、衣着、场景、色彩等用途。参考视频用于抽帧拆解，音轨可在本机测节拍。写词渠道和可灵目标入口分别选择。
+- **时长、镜头数、总目标字数**直接可见。45 秒 6 镜仍是一条提示词；超过 45 秒先选分段。可切换表演、动作、特效和 MV 导演模式，或贴入原稿按时间区间返修。
+- 默认本地 GGUF，模型与视觉投影器紧跟写词渠道。私有作者资料只在本机使用；公开包提供独立的内置写作规则。云端写词可能收费，画面外发和多次请求需明确选择。真实生成前核对图片绑定和裁取设置。
+
+[使用与授权包安装](docs/kling45.md) · [节点说明](web/js/docs/Kling45PromptEnhancerT8/zh.md)
+
+**原生示例：** [文生单镜](example_workflows/kling45_text_example.json) · [首尾帧](example_workflows/kling45_frames_example.json) · [双图多参](example_workflows/kling45_reference_example.json) · [45 秒六镜](example_workflows/kling45_laundry45_example.json) · [45 秒 60 镜 MV](example_workflows/kling45_mv60_example.json) · [4–6 秒局改](example_workflows/kling45_revise_example.json) · [60 秒分段](example_workflows/kling45_segments_example.json)
+
 ## 新增：可选语音／字幕参考
 
 新增默认关闭的 **T8 语音参考**：已有文字、SRT/VTT/JSON 离线复用，或通过已启动 Strata 的 CPU 语音组件转写 AUDIO／视频音轨。H3、Seedance 增加可选入口；默认只理解内容，明确选“保留对白”并指派角色才锁定原词。原 API、GGUF、视觉 Strata 及旧工作流保留，不改服务设备或模型生命周期。

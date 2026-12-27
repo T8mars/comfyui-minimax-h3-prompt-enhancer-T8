@@ -1027,5 +1027,251 @@
       "height": {"name": "Height"}
     },
     "outputs": {"0": {"name": "Expanded prompt"}, "1": {"name": "Aspect ratio"}, "2": {"name": "Official JSON"}, "3": {"name": "Report JSON"}}
+  },
+  "Kling45PromptEnhancerT8": {
+    "display_name": "Kling 4.5 Prompt Enhancer (T8)",
+    "description": "Write Kling 4.5 prompts, direct shots and revise selected beats using T8star direction. Never submits video jobs.",
+    "inputs": {
+      "prompt": {
+        "name": "Creative brief / script / revision"
+      },
+      "first_frame": {
+        "name": "First frame"
+      },
+      "last_frame": {
+        "name": "Last frame"
+      },
+      "reference_images": {
+        "name": "Ordered references (up to 9)"
+      },
+      "reference_video": {
+        "name": "Reference clip (analysis only)"
+      },
+      "reference_audio": {
+        "name": "Reference audio (local rhythm only)"
+      },
+      "provider_config": {
+        "name": "Shared writer"
+      },
+      "target_channel": {
+        "name": "Target (video destination)",
+        "tooltip": "comfy: native ComfyUI / web: keyframes / api: developer / zzai: Zhenzhen / vibex: references. Independent of the writer."
+      },
+      "task_type": {
+        "name": "Task",
+        "tooltip": "Auto follows connected frames. References are simultaneous, not keyframes. Analyze returns observations, not a generation prompt."
+      },
+      "duration_seconds": {
+        "name": "Delivered seconds (0: auto)",
+        "tooltip": "Final length. 0 reads the brief or assumes 10 s. For more than 45 s choose segments explicitly."
+      },
+      "shot_count": {
+        "name": "Shot count (0: auto, 1: continuous)",
+        "tooltip": "1 means a continuous shot. In segments mode this is shots per prompt, not the number of prompts."
+      },
+      "total_chars": {
+        "name": "Total prompt characters (0: auto)"
+      },
+      "split_mode": {
+        "name": "Output grouping",
+        "tooltip": "single: one prompt. segments: split the plan, choose which prompt to export."
+      },
+      "prompt_count": {
+        "name": "Number of prompts (0: automatic split)"
+      },
+      "active_part": {
+        "name": "Selected prompt (not a shot number)"
+      },
+      "output_language": {
+        "name": "Output language"
+      },
+      "director_profile": {
+        "name": "Directing profile",
+        "tooltip": "auto / subtle acting / action / visual effects / music video / faithful."
+      },
+      "performance_mode": {
+        "name": "Performance emphasis"
+      },
+      "api_mode": {
+        "name": "Writing provider",
+        "tooltip": "Writer only. Local GGUF runs offline. T8 Offline is a formatter for a finished draft, not an AI writer."
+      },
+      "local_model": {
+        "name": "Local GGUF model"
+      },
+      "local_mmproj": {
+        "name": "Vision projector"
+      },
+      "ai_workshop_model": {
+        "name": "AI Workshop model"
+      },
+      "custom_model": {
+        "name": "Custom writing model"
+      },
+      "openai_base_url": {
+        "name": "OpenAI-compatible base URL"
+      },
+      "api_key": {
+        "name": "Writer API key"
+      },
+      "image_roles": {
+        "name": "Reference roles (image1: costume)",
+        "tooltip": "One use per connected image, e.g. image1: wardrobe. For timed endpoints use the dedicated sockets."
+      },
+      "analysis_only_images": {
+        "name": "Reference images for analysis only"
+      },
+      "original_prompt": {
+        "name": "Original script for review / revision"
+      },
+      "edit_range": {
+        "name": "Delivery interval to revise (e.g. 4–6)"
+      },
+      "edit_excerpt": {
+        "name": "Or: unique text to replace"
+      },
+      "include_next_beat": {
+        "name": "Include the following shot"
+      },
+      "revision_output": {
+        "name": "Return full script or changes"
+      },
+      "keep": {
+        "name": "Short clip strategy",
+        "tooltip": "free: crop / first: preserve start / last: preserve end / both: retime the picture, never the audio by default."
+      },
+      "trim_start": {
+        "name": "Free crop start (seconds, -1: auto)",
+        "tooltip": "Only for a free crop. -1 chooses automatically; 0 starts at the first generated frame."
+      },
+      "ratio": {
+        "name": "Aspect ratio"
+      },
+      "resolution": {
+        "name": "Resolution"
+      },
+      "sound_mode": {
+        "name": "Sound direction"
+      },
+      "bpm": {
+        "name": "Tempo in BPM (0: unknown)"
+      },
+      "beat_offset": {
+        "name": "First beat offset in seconds"
+      },
+      "beat_notes": {
+        "name": "Music / beat instructions"
+      },
+      "measure_audio": {
+        "name": "Measure audio locally"
+      },
+      "cut_times": {
+        "name": "Cut times (delivery seconds)"
+      },
+      "system_prompt": {
+        "name": "Additional system instructions"
+      },
+      "constraints": {
+        "name": "Hard constraints"
+      },
+      "locked_text": {
+        "name": "Exact text (one item per line)"
+      },
+      "reference_context": {
+        "name": "Reference / character context"
+      },
+      "skill_mode": {
+        "name": "Direction source",
+        "tooltip": "Auto checks installed author data. Builtin never reads it. Verified reports availability. Private material stays local."
+      },
+      "chapter": {
+        "name": "Chapter override (X02–X522)"
+      },
+      "rewrite_mode": {
+        "name": "Rewrite intensity"
+      },
+      "quality_mode": {
+        "name": "Check or repair once",
+        "tooltip": "Check only, allow one additional writer request (may cost money), or disable optional checks. Media safeguards remain."
+      },
+      "media_policy": {
+        "name": "Media sent to writer",
+        "tooltip": "visual: images / samples. description_only: no visuals. original_video: the original may include sound; separate consent is required."
+      },
+      "allow_cloud_media": {
+        "name": "Allow cloud visual input / original clip may contain sound"
+      },
+      "allow_multiple_calls": {
+        "name": "Allow multiple writer requests"
+      },
+      "local_context_size": {
+        "name": "Local context tokens"
+      },
+      "local_max_tokens": {
+        "name": "Local output tokens"
+      },
+      "local_think_mode": {
+        "name": "Thinking"
+      },
+      "local_reasoning_effort": {
+        "name": "Reasoning effort"
+      },
+      "local_video_sample_fps": {
+        "name": "Video sample rate (FPS)"
+      },
+      "local_unload_policy": {
+        "name": "Unload policy"
+      },
+      "local_comfy_memory_policy": {
+        "name": "ComfyUI memory policy"
+      },
+      "seed": {
+        "name": "Writing seed"
+      },
+      "recovery_slot": {
+        "name": "Recovery slot (internal)"
+      },
+      "recovery_action": {
+        "name": "Recovery action (internal)"
+      },
+      "performance_director_config": {
+        "name": "Performance director"
+      },
+      "character_performance_bible": {
+        "name": "Character bible"
+      },
+      "storyboard_director_config": {
+        "name": "Storyboard director"
+      },
+      "combat_camera_config": {
+        "name": "Combat camera"
+      },
+      "color_style_config": {
+        "name": "Color style"
+      },
+      "creator_style_config": {
+        "name": "Creator style"
+      },
+      "speech_reference": {
+        "name": "Speech / subtitle evidence"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "Prompt / analysis"
+      },
+      "1": {
+        "name": "Generation settings JSON"
+      },
+      "2": {
+        "name": "Media bindings JSON"
+      },
+      "3": {
+        "name": "Shots and segments JSON"
+      },
+      "4": {
+        "name": "Enhancement report JSON"
+      }
+    }
   }
 }

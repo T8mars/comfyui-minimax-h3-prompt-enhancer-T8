@@ -138,8 +138,8 @@ class OriginalLLMQwen4RoutingTests(unittest.TestCase):
             for cls in asyncio.run(extension.get_node_list()):
                 definition = cls.define_schema()
                 schema[definition.node_id] = {x.id: x for x in definition.inputs}
-        self.assertEqual(list(schema)[-2:], [q4.NODE_ID, "HappyWanPromptEnhancerT8"])
-        direct_with_happywan = DIRECT | {"HappyWanPromptEnhancerT8"}
+        self.assertEqual(list(schema)[-3:], [q4.NODE_ID, "HappyWanPromptEnhancerT8", "Kling45PromptEnhancerT8"])
+        direct_with_happywan = DIRECT | {"HappyWanPromptEnhancerT8", "Kling45PromptEnhancerT8"}
         self.assertEqual(set(k for k, v in schema.items() if "provider_config" in v), direct_with_happywan | SHARED | {"T8SpeechReference"})
         for name in direct_with_happywan | {"T8LLMProviderConfig"}:
             with self.subTest(name=name):
