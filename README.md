@@ -70,8 +70,11 @@ API 模式选 **Strata 本地服务（桥接）**，使用已经启动的 Strata
 
 搜索 **Kling 4.5** 或 **可灵 4.5**。在节点顶部写创意、填交付秒数与镜头数，选择写词模型后点 **仅增强提示词**。第一路可以直接接 T8 显示文本。它只写词，不会替你提交可灵视频任务。
 
+可灵导演支持本地作者包 **v1.89.0（X02–X852）**，强化跨镜时间、表演反应和累积受力。私有资料不随插件分发。[安装、升级与回退](docs/kling45.md)
+
 - **首尾帧**决定起点与终点；**多参**接 1–9 张有序图片，每张可标注人物、衣着、场景、色彩等用途。参考视频用于抽帧拆解，音轨可在本机测节拍。写词渠道和可灵目标入口分别选择。
-- **时长、镜头数、总目标字数**直接可见。45 秒 6 镜仍是一条提示词；超过 45 秒先选分段。可切换表演、动作、特效和 MV 导演模式，或贴入原稿按时间区间返修。
+- **时长、镜头数、总目标字数**直接可见。想让节点按创意排镜，秒数和镜数都填 0，导演选自动。例如“女人跳 KPOP，45 秒视频，60 个镜头”按一条 45 秒、60 镜的 MV 规划，不是 60 条提示词。超过 45 秒先选分段。
+- **素材预检**显示当前接线、预计时长和用途。断开中间的参考图后请核对重排的图号与用途。切换输出段或恢复上次结果只读旧稿，不会用新接线重写。
 - 默认本地 GGUF，模型与视觉投影器紧跟写词渠道。私有作者资料只在本机使用；公开包提供独立的内置写作规则。云端写词可能收费，画面外发和多次请求需明确选择。真实生成前核对图片绑定和裁取设置。
 
 [使用与授权包安装](docs/kling45.md) · [节点说明](web/js/docs/Kling45PromptEnhancerT8/zh.md)
@@ -378,7 +381,7 @@ MiniMax H3 / Seedance 2.0 / Music 3 Prompt Enhancer (T8)
 comfy node install minimax-h3-seedance-music3-prompt-enhancer-t8
 ```
 
-Registry 发布包会包含节点运行代码、官方 Skill、非官方案例库、8 个官方 GIF 和一份轻量资源通道清单；654 个 T8 GIF 不会塞入 Registry ZIP。用户查看某个 T8 案例时，节点默认只下载该案例所在的小分片并缓存到 `ComfyUI/user/t8_prompt_enhancer/preview_assets`。发布包仍不包含测试、来源批次、API Key、独立 `llama-server` 运行时、安装/下载脚本或 GGUF 模型。Manager 安装的本地 GGUF 模式使用当前 ComfyUI Python 中的 `llama-cpp-python`；如果需要固定 `llama-server`、PATH 自动回退、环境变量默认值或显式连接探测，请按上面的推荐方式从 GitHub 完整安装。
+Registry 发布包会包含节点运行代码、官方 Skill、非官方案例库、8 个官方 GIF 和一份轻量资源通道清单；654 个 T8 GIF 不会塞入 Registry ZIP。用户查看某个 T8 案例时，节点默认只下载该案例所在的小分片并缓存到 `ComfyUI/user/t8_prompt_enhancer/preview_assets`。发布包仍不包含测试、来源批次、API Key、独立 `llama-server` 运行时、安装/下载脚本或 GGUF 模型。GitHub 与 Manager 的本地 GGUF 都使用 ComfyUI 当前 Python 中的 `llama-cpp-python`；GitHub 安装另含手动下载模型的脚本。
 
 云端模式不增加额外 Python 依赖，使用 ComfyUI 已安装的 `requests`、NumPy、Pillow 和原生媒体类型；本地视频抽样复用 ComfyUI 自带的 PyAV。安装后重启 ComfyUI；如果节点或前端界面没有更新，请对浏览器执行一次 `Ctrl+F5`。
 
@@ -877,7 +880,7 @@ OpenAI 官方 Chat Completions 明确定义了图片输入，但通用 `video_ur
 
 云平台可把 `models/LLM` 中的模型做成文件软链接以去重。链接目标可以位于目录外、使用相对地址，也可以只是没有 `.gguf` 后缀的 UUID；链接入口本身也允许是无后缀 UUID。无后缀条目只有在实际内容以 GGUF 魔数开头时才会出现在下拉列表，普通 UUID 文件、目录和失效链接会被忽略。节点保存并显示 `models/LLM` 内的相对条目标识，执行时再解析到真实文件，因此不会要求云平台暴露绝对存储地址。更新后请完整重启 ComfyUI，或点击“检查本地 Qwen 安装 / 扫描 GGUF”刷新目录。
 
-GitHub 完整安装采用自动回退顺序：本节点固定安装器生成的 `llama-server` → 系统 `PATH` 中的 `llama-server` → 当前 ComfyUI Python 环境已经安装的 `llama-cpp-python`。Manager/Registry 安装为通过 Registry 自动安全审查，仅使用进程内 `llama-cpp-python`，不随包分发外部进程启动器。两种安装都会递归扫描同一个 `models/LLM`，状态窗口会显示实际命中的后端、来源和版本。
+GitHub 和 Registry 统一使用 ComfyUI 自带 Python 中的 `llama-cpp-python`。模型在当前进程内加载，不查找 PATH 上的服务，不自动下载运行时。已安装且检测正常时无需重装。以前只装了独立服务的用户，升级后需要在运行 ComfyUI 的 Python 中安装匹配的 Wheel。云端渠道和显式选择的 Strata 桥接不需要这个依赖，也不会关闭已有外部服务。
 
 如果当前 ComfyUI Python 没有可用的 `llama-cpp-python`，三个核心节点都提供“获取 llama-cpp-python 预编译 Wheel”按钮，跳转到 [JamePeng 预编译 Releases](https://github.com/JamePeng/llama-cpp-python/releases)。必须选择与 **ComfyUI 实际 Python 版本、操作系统和 CUDA 版本**匹配的 Wheel，并用 ComfyUI 自己的 Python 安装，而不是系统 Python：
 
@@ -885,9 +888,9 @@ GitHub 完整安装采用自动回退顺序：本节点固定安装器生成的 
 & "你的 ComfyUI Python 路径\python.exe" -m pip install "下载到本地的 llama_cpp_python-....whl"
 ```
 
-这是可选的第三方预编译来源，本节点不会静默下载或自动安装 Wheel。安装后请完整重启 ComfyUI，再点击“检查本地 Qwen 安装 / 扫描 GGUF”确认实际运行时；如果 Wheel 与 Python/CUDA 不匹配，状态窗口会明确显示导入或原生库加载错误。GitHub 完整安装还可以直接运行本仓库的 `install_local_qwen.py --runtime` 安装固定 `llama-server`，无需 Python Wheel；Manager 包不包含该下载/启动脚本。
+这是可选的第三方预编译来源，本节点不会静默下载或自动安装 Wheel。安装后请完整重启 ComfyUI，再点击“检查本地 Qwen 安装 / 扫描 GGUF”确认实际运行时；如果 Wheel 与 Python/CUDA 不匹配，状态窗口会明确显示导入或原生库加载错误。GitHub 安装可用 `install_local_qwen.py --runtime` 检查现有 Wheel。这个检查不会下载或启动额外服务。
 
-模型和运行时体积很大，不会随 Git 仓库分发，也不会在执行节点时静默下载。请在节点目录显式运行：
+不随仓库分发模型，也不会在节点执行时下载。如需脚本检查 Wheel 并下载默认模型，请在 GitHub 安装目录显式运行：
 
 ```powershell
 & "你的 ComfyUI Python 路径\python.exe" install_local_qwen.py
@@ -902,7 +905,7 @@ GitHub 完整安装采用自动回退顺序：本节点固定安装器生成的 
 只安装或核验其中一部分：
 
 ```powershell
-& "你的 ComfyUI Python 路径\python.exe" install_local_qwen.py --runtime
+& "你的 ComfyUI Python 路径\python.exe" install_local_qwen.py --runtime  # 仅检查当前环境，不安装独立服务
 & "你的 ComfyUI Python 路径\python.exe" install_local_qwen.py --model --model-variant official
 & "你的 ComfyUI Python 路径\python.exe" install_local_qwen.py --model --model-variant uncensored
 & "你的 ComfyUI Python 路径\python.exe" install_local_qwen.py --model --model-variant heretic-9b
@@ -920,11 +923,10 @@ GitHub 完整安装采用自动回退顺序：本节点固定安装器生成的 
 | 可选第三方模型 | `qwen3.8-27b-uncensored-fp8-q4_k_m.gguf`，固定 `theresa00l/...` revision 与 SHA-256 | 约 15.66 GiB |
 | 可选轻量第三方模型 | `Qwen3.8-9B-heretic-uncensored.i1-Q6_K.gguf`，固定 `mradermacher/...` revision 与 SHA-256 | 约 6.85 GiB |
 | 视觉投影器 | `mmproj-F16.gguf`，固定 SHA-256 | 约 0.86 GiB |
-| 推理运行时 | llama.cpp `b10436`，固定安装器提交与 SHA-256 | 依平台/后端而定 |
 
-GGUF 与 mmproj 统一放入 ComfyUI 的 `models/LLM/` 或任意子目录；历史目录 `models/LLM/Qwen3.8/` 和只保存文件名的旧工作流继续兼容。固定安装器的 llama.cpp 仍放在本节点已忽略的 `runtime/local_qwen/`，但也会复用当前 ComfyUI 已安装的 `llama-cpp-python`。默认模型来自 `unsloth/Qwen3.8-27B-GGUF`；27B 可选模型来自 `theresa00l/Qwen3.8-27B-Uncensored-FP8-Q4_K_M-GGUF`；轻量 9B 可选模型来自 `mradermacher/Qwen3.8-9B-heretic-uncensored-i1-GGUF`。9B 量化仓库标注其来源为 `rohit267/Qwen3.8-9B-heretic-uncensored`、语言为英语，但没有声明许可证；本项目只提供固定下载入口，不分发或重新授权模型文件。参考安装器、参考插件和 llama.cpp 为 MIT。具体固定提交、哈希及归属见 [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md)。
+GGUF 与 mmproj 统一放入 ComfyUI 的 `models/LLM/` 或任意子目录；历史目录 `models/LLM/Qwen3.8/` 和只保存文件名的旧工作流继续兼容。原先安装的独立运行时会保留在磁盘上，但不会被节点调用。默认模型来自 `unsloth/Qwen3.8-27B-GGUF`；27B 可选模型来自 `theresa00l/Qwen3.8-27B-Uncensored-FP8-Q4_K_M-GGUF`；轻量 9B 可选模型来自 `mradermacher/Qwen3.8-9B-heretic-uncensored-i1-GGUF`。9B 量化仓库标注其来源为 `rohit267/Qwen3.8-9B-heretic-uncensored`、语言为英语，但没有声明许可证；本项目只提供固定下载入口，不分发或重新授权模型文件。参考安装器、参考插件和 llama.cpp 为 MIT。具体固定提交、哈希及归属见 [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md)。
 
-任意被扫描到的文字 GGUF 都可交给当前 llama.cpp 运行时加载；“被发现”不等于“本项目已验收”。H3/Seedance 有图片或视频输入时必须有匹配 mmproj；AUTO 优先按 `general.name`、架构、同目录和文件名相似度匹配。当前 `llama-cpp-python` 回退路径会自动选择 Qwen2.5-VL、Qwen3-VL、Qwen3.5、Gemma 3/4 或 MTMD 处理器（取决于已安装版本实际提供的类）；不具备对应处理器的视觉架构会明确报兼容性错误，文字模式不受影响。
+任意被扫描到的文字 GGUF 都可交给当前 llama.cpp 运行时加载；“被发现”不等于“本项目已验收”。H3/Seedance 有图片或视频输入时必须有匹配 mmproj；AUTO 优先按 `general.name`、架构、同目录和文件名相似度匹配。进程内 `llama-cpp-python`会自动选择 Qwen2.5-VL、Qwen3-VL、Qwen3.5、Gemma 3/4 或 MTMD 处理器（取决于已安装版本实际提供的类）；不具备对应处理器的视觉架构会明确报兼容性错误，文字模式不受影响。
 
 可选模型已用本项目固定的 `mmproj-F16.gguf` 和 llama.cpp 本地运行时完成真实兼容验收：文字精确 token、图片 OCR/颜色/形状、视频采样帧的双阶段 OCR、早晚运动方向与时间顺序共 12/12 项通过。它支持节点现有的“图片 + 按时间戳采样视频画面”路径；这仍不等于读取完整视频字节或分析音轨。脱敏证据见 [`tests/fixtures/local_qwen_uncensored_compatibility_2026-08-20.json`](./tests/fixtures/local_qwen_uncensored_compatibility_2026-08-20.json)。
 
@@ -934,19 +936,19 @@ GGUF 与 mmproj 统一放入 ComfyUI 的 `models/LLM/` 或任意子目录；历�
 
 **16GB 显卡上本地增强很慢？** 使用进程内 `llama-cpp-python` 时，节点在加载前根据可用 CUDA 显存、GGUF 大小、视觉投影器和上下文估算 GPU 层数。大模型超出预算时，Qwen3.8 部分层放在 CPU，支持 `n_cpu_moe` 的 Qwen4 优先将部分专家权重留在系统内存。控制台的 `[T8 GGUF]` 会显示实际采用的分配参数。节点不会缩短你设置的上下文或输出上限。仍然偏慢时，可先试 16384 上下文、2048 输出、关闭思考；长提示词或多图请保留足够上下文。修改后重启 ComfyUI，避免复用旧的驻留模型。
 
-建议 24GB 以上显存获得较好的交互体验；16GB 显存会由独立 `llama-server` 的 `--fit` 自动部分卸载到系统内存，建议至少 32GB RAM，速度会明显下降。CPU-only 功能上可运行，但本项目不承诺交互速度。首次使用前可点击三个节点中的“检查本地 Qwen 安装 / 扫描 GGUF”查看模型数量、mmproj 配对、运行时后端和实际模型目录；旁边的路径按钮可直接复制 `ComfyUI/models/LLM` 绝对路径。
+速度取决于实际可用显存、上下文长度与模型大小。显存不足时会有更多层由 CPU 处理；先检查 Python、CUDA 和 Wheel 是否匹配。
 
 本地选项说明：
 
 - H3/Seedance 的图片编码为 Base64 JPEG；原生 `VIDEO` 按真实时间戳采样，默认 2 fps，每 6–9 帧组成一个有时间标签的联系表，并按上下文预算最多发送 16 个视觉部件。
 - 本地视频只分析可见画面顺序，不读取、转写或声称理解原声音轨。云端完整视频行为不变。
-- Music 3 只发送文字，整个多阶段任务复用同一模型进程，并且绝不加载 `mmproj`。
-- 三个节点共享互斥运行锁，避免同时抢占显存；独立 `llama-server` 等待与请求期间支持 ComfyUI 取消。`llama-cpp-python` 是兼容回退路径，其底层同步推理的中途取消能力取决于已安装绑定版本。
+- Music 3 只发送文字，整个多阶段任务复用同一个进程内模型实例，并且绝不加载 `mmproj`。
+- 本地节点共享推理锁和模型缓存。取消后可能需要等底层同步推理返回才能释放模型。
 - **MiniMax H3 视频提示词增强器（v1.47.2 起）**：在「API 模式」选择「本地 GGUF」，下方直接选择「本地 GGUF 主模型」和「本地视觉投影器」（可用 AUTO）。点击紧接着的「GGUF 高级设置」调整上下文、输出 Token 等参数，不用再到节点底部展开。更新后若仍看到旧界面，请按 Ctrl + F5 强制刷新。
 - 默认关闭思考以降低延迟；可在高级选项开启思考、选择推理强度、上下文、最大输出、视频采样率、显存释放及执行后卸载/驻留/10 分钟 TTL。
 - 跨工作流使用 GGUF 时，`AUTO` 显存策略会在开始任务时重新检查宿主显存，包括复用驻留模型的情况；不足时按原策略释放 ComfyUI 模型。选择“保留 ComfyUI 模型”仍不自动释放。ComfyUI 的释放内存操作不等于卸载本节点的驻留 GGUF；交替运行大视频模型时，优先使用节点默认的“执行后卸载”。1.42.1 修复了驻留复用时漏掉该检查的问题，但尚未在 #25 所报的相同硬件和模型上复现完整卡死过程。
 - `本地单次生成 Token（含思考）` 是模型思考过程和最终正文共享的生成上限，旧版 8192 是项目的保守限制，并非 Qwen/llama.cpp 硬上限。新建节点及仓库示例默认 `16384`，可手动设置 `256–61440`；已有工作流保留其原先保存值，需用户按需改大。输入提示词和用户明确连接的全部图片/视频优先占用上下文；当配置的生成上限会挤掉合法参考媒体时，节点会按本次实际输入自动下调有效生成上限，而不是把 Ref2VA 错报成只能上传一张图。若连最低 256 Token 输出也装不下全部媒体，错误会给出估算所需上下文；此时应将 `local_context_size` 从 `32768` 提高到 `65536`，或缩短模板/提示词、降低视频采样率。更大上下文会增加内存/显存占用。
-- 运行时只监听 `127.0.0.1` 随机端口，使用随机临时令牌并关闭 Web UI；成功、异常、取消和 ComfyUI 退出都会执行相应清理。
+- 本地 GGUF 不监听端口，不需要令牌。模型缓存与释放由进程内管理器负责。
 - 本地与云端模型都会在完整官方 Skill 与案例之后收到最终语言锁，确保“输出语言”对 H3、Seedance 2.0 和 Music 3 Structured Caption 的说明正文生效。只有在完整响应已经收到、且本地检测到正文明显整体跑到另一种语言时，节点才追加一次低温“只纠正语言、不改内容”请求；已符合语言要求时不增加调用，网络状态未知时也绝不会借语言纠正名义重投。协议字段、时间码、参考标签以及用户原始对白、歌词、品牌/UI 文案和画面文字保持原样。H3 的“官方 Skill 严格（全英文协议）”仍按设计优先于中文选项。
 - 本地输出继续遵守既有 content-first 规则：H3 仅在完整命中字段时重排，Seedance 非空放行，Music 3 保留歌词保护和官方 Caption 阶段合同。
 

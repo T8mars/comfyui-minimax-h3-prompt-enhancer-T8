@@ -2,10 +2,8 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import json
 import os
 import shutil
-import subprocess
 import sys
 import time
 import urllib.error
@@ -15,15 +13,7 @@ from pathlib import Path
 
 
 NODE_ROOT = Path(__file__).resolve().parent
-RUNTIME_ROOT = NODE_ROOT / "runtime" / "local_qwen"
-BOOTSTRAP_ROOT = RUNTIME_ROOT / "bootstrap"
-RUNTIME_CONFIG_PATH = RUNTIME_ROOT / "runtime_config.json"
-UPSTREAM_INSTALLER_COMMIT = "f8ea17991ea39111ef2b2ebdf6ccb631e21e0300"
-UPSTREAM_INSTALLER_SHA256 = "c534879465c8a456f48fb11e8289e49a571f089a1f1fba3ca5a01c8397ad74fd"
-UPSTREAM_INSTALLER_URL = (
-    "https://raw.githubusercontent.com/chflame163/ComfyUI_Qwen_H3_Prompt/"
-    f"{UPSTREAM_INSTALLER_COMMIT}/install_runtime.py"
-)
+WHEELS_URL = "https://github.com/JamePeng/llama-cpp-python/releases"
 MODEL_REVISION = "f1bfb127c64f7072bdd2cad55f258b9c8b2910fe"
 MODEL_REPOSITORY = "unsloth/Qwen3.8-27B-GGUF"
 UNCENSORED_MODEL_REVISION = "5bdf224e6f9b1e18c7598fea63e238e014ee8e3e"
@@ -279,82 +269,25 @@ def install_models(*, variant: str, offline: bool, dry_run: bool) -> None:
             _download_with_resume(item, destination / item.filename, offline=offline)
 
 
-def _ensure_upstream_installer(*, offline: bool) -> Path:
-    BOOTSTRAP_ROOT.mkdir(parents=True, exist_ok=True)
-    path = BOOTSTRAP_ROOT / "install_runtime.py"
-    if path.is_file() and sha256_file(path) == UPSTREAM_INSTALLER_SHA256:
-        return path
-    if path.exists():
-        backup = path.with_name(path.name + f".invalid-{int(time.time())}")
-        path.replace(backup)
-    if offline:
-        raise RuntimeError("Offline mode requires the pinned runtime bootstrap installer in the cache.")
-    request = urllib.request.Request(UPSTREAM_INSTALLER_URL, headers={"User-Agent": USER_AGENT})
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            data = response.read()
-    except urllib.error.URLError as error:
-        raise RuntimeError(f"Could not download the pinned runtime installer: {error}") from error
-    if hashlib.sha256(data).hexdigest() != UPSTREAM_INSTALLER_SHA256:
-        raise RuntimeError("Pinned runtime installer SHA256 mismatch.")
-    temporary = path.with_suffix(".py.part")
-    temporary.write_bytes(data)
-    temporary.replace(path)
-    return path
-
-
-def _translate_runtime_config() -> None:
-    upstream_path = BOOTSTRAP_ROOT / "runtime_config.json"
-    if not upstream_path.is_file():
-        raise RuntimeError("Pinned runtime installer completed without runtime_config.json.")
-    payload = json.loads(upstream_path.read_text(encoding="utf-8"))
-    if payload.get("schema_version") != 1:
-        raise RuntimeError("Pinned runtime installer returned an unsupported configuration schema.")
-
-    def prefix(value: str) -> str:
-        path = (BOOTSTRAP_ROOT / value).resolve()
-        path.relative_to(RUNTIME_ROOT.resolve())
-        return path.relative_to(RUNTIME_ROOT).as_posix()
-
-    translated = dict(payload)
-    translated["executable"] = prefix(str(payload["executable"]))
-    translated["library_dirs"] = [prefix(str(value)) for value in payload.get("library_dirs") or []]
-    translated["source_installer"] = {
-        "repository": "chflame163/ComfyUI_Qwen_H3_Prompt",
-        "commit": UPSTREAM_INSTALLER_COMMIT,
-        "sha256": UPSTREAM_INSTALLER_SHA256,
-        "license": "MIT",
-    }
-    RUNTIME_ROOT.mkdir(parents=True, exist_ok=True)
-    temporary = RUNTIME_CONFIG_PATH.with_suffix(".json.part")
-    temporary.write_text(json.dumps(translated, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(RUNTIME_CONFIG_PATH)
-    executable = (RUNTIME_ROOT / translated["executable"]).resolve()
-    if not executable.is_file():
-        raise RuntimeError(f"Translated llama-server path does not exist: {executable}")
-    print(f"[OK] Runtime configured: {executable}")
-
-
-def install_runtime(*, backend: str, offline: bool, force: bool, dry_run: bool) -> None:
-    print(f"[PLAN] llama.cpp b10436 runtime, backend={backend}")
-    print(f"[PLAN] Pinned bootstrap: {UPSTREAM_INSTALLER_COMMIT} / {UPSTREAM_INSTALLER_SHA256}")
+def verify_python_runtime(*, dry_run: bool) -> None:
+    print(f"[PLAN] Check llama-cpp-python in {sys.executable}; install only matching wheels: {WHEELS_URL}")
     if dry_run:
         return
-    installer = _ensure_upstream_installer(offline=offline)
-    arguments = [sys.executable, str(installer), "--backend", backend]
-    if offline:
-        arguments.append("--offline")
-    if force:
-        arguments.append("--force")
-    completed = subprocess.run(arguments, cwd=BOOTSTRAP_ROOT, check=False)
-    if completed.returncode != 0:
-        raise RuntimeError(f"Pinned llama.cpp runtime installer failed with exit code {completed.returncode}.")
-    _translate_runtime_config()
+    try:
+        import llama_cpp
+        if not callable(getattr(llama_cpp, "Llama", None)):
+            raise ImportError("llama_cpp does not expose a callable Llama")
+    except (ImportError, OSError, RuntimeError) as exc:
+        raise RuntimeError(
+            f"No usable llama-cpp-python wheel for {sys.executable}. "
+            f"Match Python, OS and CPU/CUDA: {WHEELS_URL}. {exc}"
+        ) from exc
+    print("[OK] llama-cpp-python", getattr(llama_cpp, "__version__", "unknown"))
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Install the pinned local Qwen3.8 GGUF model and llama.cpp runtime for the three T8 enhancer nodes."
+        description="Verify the in-process llama-cpp-python wheel and optionally install local Qwen GGUF models."
     )
     parser.add_argument("--model", action="store_true", help="Install/verify GGUF model and mmproj only.")
     parser.add_argument(
@@ -366,10 +299,10 @@ def build_parser() -> argparse.ArgumentParser:
             "heretic-9b (third-party Q6_K, text-only unless a matching 9B mmproj is supplied), or all."
         ),
     )
-    parser.add_argument("--runtime", action="store_true", help="Install/verify llama.cpp runtime only.")
-    parser.add_argument("--backend", default="auto", help="Runtime backend; default auto hardware detection.")
+    parser.add_argument("--runtime", action="store_true", help="Check the existing llama-cpp-python wheel only. No service installation.")
+    parser.add_argument("--backend", default="auto", help="Deprecated; the installed Python wheel determines the backend.")
     parser.add_argument("--offline", action="store_true", help="Use only existing verified files/caches.")
-    parser.add_argument("--force", action="store_true", help="Force the runtime installer to rebuild/reinstall its target.")
+    parser.add_argument("--force", action="store_true", help="Deprecated; never reinstall or replace the local runtime.")
     parser.add_argument("--dry-run", action="store_true", help="Print the exact plan without downloading or changing files.")
     return parser
 
@@ -377,22 +310,19 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     install_model = args.model or not args.runtime
-    install_llama = args.runtime or not args.model
+    check_runtime = args.runtime or not args.model
     try:
-        if install_llama:
-            install_runtime(
-                backend=str(args.backend),
-                offline=bool(args.offline),
-                force=bool(args.force),
-                dry_run=bool(args.dry_run),
-            )
+        if check_runtime:
+            if args.force or args.backend != "auto":
+                print("[INFO] --force/--backend no longer modify the Python environment.")
+            verify_python_runtime(dry_run=args.dry_run)
         if install_model:
             install_models(
                 variant=str(args.model_variant),
                 offline=bool(args.offline),
                 dry_run=bool(args.dry_run),
             )
-    except (OSError, RuntimeError, ValueError, json.JSONDecodeError) as error:
+    except (OSError, RuntimeError, ValueError) as error:
         print(f"[ERROR] {error}", file=sys.stderr)
         return 1
     return 0

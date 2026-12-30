@@ -166,12 +166,13 @@ def _write(v, task, system, report, parts, send, jobs):
                 for row in result:
                     if "sound" in row:
                         row["sound"] = ""
+            restored = output.complete_empty_dialogue(task, result) if final and not completed else []
             issues = output.issues_for(task, part, result, final=final, prior=completed, start=shots[0]["number"]-1)
-            return result, issues
+            return result, issues, restored
 
-        rows = None
+        rows, restored = None, []
         try:
-            rows, issues = decode(raw)
+            rows, issues, restored = decode(raw)
         except output.InvalidDraft as exc:
             if task["quality"] != "repair" or report["repair_calls"]:
                 raise
@@ -193,15 +194,26 @@ def _write(v, task, system, report, parts, send, jobs):
                           + contract.encode(output._continuity_pins(task, full_text)))
             if "repeated_dialogue_review" in issues:
                 retry += "\nKeep the line once. Remove the repeated utterance from action or sound without altering its words."
+            if "replayed_action_review" in issues or "brief_echo_review" in issues:
+                if keyed and previous:
+                    # A draft copying the handoff must not receive that same
+                    # text again. Keep the same shot IDs, prompt and time grid.
+                    retry = director.message(v, task, part, shots, report, "", remaining_chars=budget, last=final)
+                retry += "\n不要照抄原稿或前面的动作。每个镜头只写这一刻的新动作，整条片的结局只留在真正的末镜。"
+            if "reference_as_prop_review" in issues:
+                retry += "\n只拍指定主体，不出现参考卡、样板或比对过程。 No physical swatches or comparing samples."
+            if "interrupted_action_review" in issues:
+                retry += "\n撤回发生在接触之前，灯始终亮着，不出现开关动作或声音。 Keep the light on; no switch movement."
             if rows and not keyed and not any(x in issues for x in (
-                    "spatial_cue_review", "repeated_dialogue_review", "revision_unchanged", "repeated_handoff_review")):
+                    "replayed_action_review", "brief_echo_review", "reference_as_prop_review",
+                    "interrupted_action_review", "spatial_cue_review", "repeated_dialogue_review", "revision_unchanged", "repeated_handoff_review")):
                 retry += "\nPrior scene data: " + contract.encode(rows)
             if keyed:
                 retry += "\nEach action must visibly advance. Give every shot a new visual event; do not replay a phrase."
             try:
-                fixed, left = decode(send(_messages(system, retry, parts), fmt, True))
+                fixed, left, repaired_lines = decode(send(_messages(system, retry, parts), fmt, True))
                 if rows is None or set(left) < set(issues):
-                    rows, issues = fixed, left
+                    rows, issues, restored = fixed, left, repaired_lines
                     report["repair_outcome"] = "corrected"
                 else:
                     report["repair_outcome"] = "kept_first_draft"
@@ -213,9 +225,14 @@ def _write(v, task, system, report, parts, send, jobs):
         if "duplicate_shot" in issues:
             raise output.InvalidDraft(f"第 {part['part']} 条第 {shots[0]['number']}–{shots[-1]['number']} 镜发现完整重复镜头，"
                                       "未以重复填满所需镜数。请补充分段动作，或更换写词模型。")
-        if "one_take_contains_cuts" in issues or "missing_locked_text" in issues:
-            raise output.InvalidDraft("未满足一镜到底或逐字保留要求，请调整约束或选择单次修正。")
+        if "one_take_contains_cuts" in issues:
+            raise output.InvalidDraft("要求一镜到底，但写词模型返回了切镜。请简化机位要求，或开启一次修正。")
+        if "missing_locked_text" in issues:
+            raise output.InvalidDraft("写词模型漏写了指定原句或放错镜头。请检查逐字保留内容，或开启一次修正。")
         report["warnings"].extend(issues)
+        if restored:
+            report["restored_script_dialogue_shots"] = restored
+            report["warnings"].append("restored_empty_script_dialogue")
         draft.extend(rows)
         if task["operation"] != "analyze":
             previous = rows[-1]["action"][-240:] if keyed else rows[-1]["action"][-550:]
@@ -248,6 +265,8 @@ def generate(inputs):
     report["audio_analyzed"] = bool(report["sound"]["measured"])
     report["source_alignment"] = {"script_clock": bool(task["script"]), "locked_phrases": len(task["locked"]),
                                   "shots_with_verbatim_cues": sum(bool(group) for group in task["row_locks"])}
+    if any("cut_alignment" in p for p in task["parts"]):
+        report["source_alignment"]["cut_alignment"] = [p.get("cut_alignment") for p in task["parts"]]
     system = director.instructions(v, task, report, local)
     fingerprint = _fingerprint(v, task, system)
     if fingerprint:

@@ -293,7 +293,7 @@ def clock(delivery, channel, keep, start_override=-1):
 
 
 def _parse_seconds(value):
-    parts = value.strip().lower().rstrip("s秒").strip().split(":")
+    parts = re.sub(r"(?:秒钟?|s(?:ec(?:ond)?s?)?)$", "", value.strip().lower()).strip().split(":")
     if len(parts) > 2 or not re.fullmatch(r"\d+(?:\.\d+)?", parts[-1]):
         raise ValueError("使用秒或 mm:ss.s / Expected seconds or mm:ss.s")
     last = number(parts[-1], 0, 3600, "seconds")
@@ -304,11 +304,11 @@ def _parse_seconds(value):
     return D(int(parts[0])*60) + last
 
 
-_STAMP = r"(?:\d{1,2}:)?\d+(?:\.\d+)?(?:[ \t]*[s秒])?"
+_STAMP = r"(?:\d{1,2}:)?\d+(?:\.\d+)?(?:[ \t]*(?:秒钟?|s(?:ec(?:ond)?s?)?(?![a-z])))?"
 _INTERVAL = re.compile(rf"({_STAMP})\s*(?:到|至|~|～|–|—|-|→|->)\s*({_STAMP})", re.I)
 
 
-_PREFIX = re.compile(r"^[ \t]*(?:[-•*]\s*)?(?:(?:(?:镜头?|shot)\s*#?\s*[0-9一二三四五六七八九十百]+|第[0-9一二三四五六七八九十百]+镜头?)[ \t:：、,.]*)?[ \t\[【(（]*$", re.I)
+_PREFIX = re.compile(r"^[ \t]*(?:[-•*]\s*)?(?:\d{1,3}(?:\.\s+|[、)）]\s*))?(?:(?:(?:镜头?|shot)\s*#?\s*[0-9一二三四五六七八九十百]+|第[0-9一二三四五六七八九十百]+镜头?)[ \t:：、,.]*)?[ \t\[【(（]*$", re.I)
 
 
 def line_stamp(line):
@@ -342,54 +342,132 @@ def _script_table(brief):
         if a != (table[-1][1] if table else 0) or b <= a or not content or len(table) == 120:
             return []
         table.append((a, b, content))
-    return table if len(table) > 1 and table[-1][1] >= 1 else []
+    return table if table and table[-1][1] >= 1 else []
 
 
-def _revision(v):
-    original = v.get("original_prompt") or ""
-    if not original.strip():
-        raise ValueError("局部返修需要原稿 / Revision requires the original prompt.")
-    excerpt = v.get("edit_excerpt") or ""
-    requested = (v.get("edit_range") or "").strip()
-    if excerpt and requested:
-        raise ValueError("请只选修订时段或原句之一。")
-    if excerpt:
-        if original.count(excerpt) != 1:
-            raise ValueError("请提供原稿中唯一匹配的待改原句。")
-        start = original.index(excerpt)
-        return {"source": original, "chunks": [(start, start+len(excerpt), excerpt)],
-                "intervals": [], "total": None, "all_count": None}
-    match = _INTERVAL.fullmatch(requested) if requested else _INTERVAL.search(unquoted(v["prompt"])[0])
-    if not match:
-        raise ValueError("填写返修区间（例 4–6），或提供唯一的待改原句。")
-    lo, hi = map(_parse_seconds, match.groups())
-    if hi <= lo:
-        raise ValueError("结束时间必须晚于开始。")
+def _source_rows(original):
+    """Locate the body of each marked line without normalizing any neighbouring bytes."""
     rows, cursor = [], 0
     for line in original.splitlines(keepends=True):
         stamp = line_stamp(line)
         if stamp:
             start, end = map(_parse_seconds, stamp.groups())
-            # Preserve the exact shot label, punctuation, whitespace and all unedited lines.
             label = re.match(r"[\s\]】)）:：、,.，]*(?:(?:镜头|镜|shot)\s*[\d一二三四五六七八九十]+[：:,，、. ]*)?",
                              line[stamp.end():], re.I)
             a = cursor + stamp.end() + label.end()
             b = cursor + len(line.rstrip())
             if a >= b or end <= start or (rows and start < rows[-1][1]):
                 raise ValueError("原稿时间行须递增且每行含正文；也可改用原句定位。")
-            rows.append((start, end, a, b, original[a:b]))
+            rows.append((start, end, a, b, original[a:b], cursor))
         cursor += len(line)
-    chosen = [i for i, (a, b, *_) in enumerate(rows) if a < hi and b > lo]
-    if not chosen or hi > rows[-1][1] or lo < rows[0][0]:
-        raise ValueError("无法按时段定位原稿。请逐镜标时间，或粘贴需要修改的原句。")
+    return rows
+
+
+def _edit_interval(brief):
+    # A pair of numbers in a request can also describe quantities, ages or shot IDs.
+    # Only infer a window from an unmistakable time expression.
+    plain = unquoted(brief)[0].strip()
+    candidates = []
+    for match in _INTERVAL.finditer(plain):
+        before = plain[max(0, match.start()-20):match.start()]
+        if _REJECTED.search(before):
+            continue
+        if (re.search(r"[:秒s]", match[0], re.I)
+                or re.search(r"(?:时间段|时段|区间|time range)\s*[:：]?\s*$", before, re.I)
+                or match[0] == plain):
+            candidates.append(match)
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def _revision(v):
+    original = v.get("original_prompt") or ""
+    if not original.strip():
+        raise ValueError("局部返修需要原稿 / Revision requires the original prompt.")
+    excerpt = (v.get("edit_excerpt") or "").strip()
+    requested = (v.get("edit_range") or "").strip()
+    if excerpt and requested:
+        raise ValueError("请只选修订时段或原句之一。")
+    if excerpt:
+        a = original.find(excerpt)
+        if not excerpt.strip() or a < 0 or original.find(excerpt, a+1) >= 0:
+            raise ValueError("请提供原稿中唯一匹配的待改原句。")
+        b = a+len(excerpt)
+        try:
+            rows = _source_rows(original)
+        except (ValueError, ArithmeticError):
+            rows = []  # Literal replacement still works for an unstructured draft.
+        chosen = [i for i, row in enumerate(rows) if row[5] <= a and b <= row[3]]
+        if not chosen:
+            if any(a < row[2] and b > row[5] for row in rows):
+                raise ValueError("原句不能跨越时间标签；多镜返修请改用时间区间。")
+            return {"source": original, "chunks": [(a, b, excerpt)], "by_excerpt": True,
+                    "intervals": [], "total": None, "all_count": None}
+        row = rows[chosen[0]]
+        if a < row[2]:
+            if a != row[5] or b != row[3]:
+                raise ValueError("请定位镜头正文，不要修改时间标签。")
+            a = row[2]  # Pasting the full line locks its shot label and timecode too.
+        chunks = [(a, b, original[a:b])]
+        window = None
+    else:
+        match = _INTERVAL.fullmatch(requested) if requested else _edit_interval(v["prompt"])
+        if not match:
+            raise ValueError("请明确填写一个返修区间（例 4–6 秒），或提供唯一的待改原句。")
+        lo, hi = map(_parse_seconds, match.groups())
+        if hi <= lo:
+            raise ValueError("结束时间必须晚于开始。")
+        rows = _source_rows(original)
+        chosen = [i for i, (start, end, *_) in enumerate(rows) if start < hi and end > lo]
+        if not chosen or hi > rows[-1][1] or lo < rows[0][0]:
+            raise ValueError("无法按时段定位原稿。请逐镜标时间，或粘贴需要修改的原句。")
+        chunks = [rows[i][2:5] for i in chosen]
+        window = [seconds(lo), seconds(hi)]
     if v.get("include_next_beat") and chosen[-1]+1 < len(rows):
         chosen.append(chosen[-1]+1)
-    return {"source": original, "chunks": [rows[i][2:] for i in chosen],
+        chunks.append(rows[chosen[-1]][2:5])
+    return {"source": original, "chunks": chunks, "by_excerpt": bool(excerpt),
             "intervals": [[seconds(x) for x in rows[i][:2]] for i in chosen],
-            "total": rows[-1][1], "all_count": len(rows), "requested": [seconds(lo), seconds(hi)]}
+            "original_numbers": [i+1 for i in chosen], "total": rows[-1][1],
+            "all_count": len(rows), "requested": window}
 
 
-def _schedule(timing, count, custom):
+_CUT_TO_BEAT = re.compile(
+    r"(?:踩拍|卡点|拍点|按拍|鼓点|音乐节拍|按节奏|按节拍)(?:进行|处)?(?:剪辑|剪切|切镜|换镜|切换|转场|剪|切)|"
+    r"(?:镜头切换|剪辑|切点|转场)(?:要|需|必须|严格)?(?:踩|卡|跟随|跟着|跟|对齐|贴合|落在|落到|随)"
+    r"(?:每个|音乐的?|每个重)?(?:乐句|拍点|节拍|节奏|鼓点|重拍|拍)|"
+    r"\b(?:cut|edit|switch|snap)(?:s)?(?: shots?)? (?:in time with|to|on) (?:the |each )?(?:beat|downbeat|music)s?\b", re.I)
+
+
+def _beat_cuts(v, plain, points, elapsed):
+    """Only align explicitly requested edits. Performing *to* music alone is not a cut request."""
+    intent = plain + "\n" + unquoted(v.get("beat_notes") or "")[0]
+    if len(points) < 3 or not any(_positive(intent, _CUT_TO_BEAT)):
+        return points, None
+    tempo = number(v.get("bpm", 0), 0, 360, "bpm")
+    if not tempo:
+        return points, {"status": "needs_explicit_bpm"}
+    origin = number(v.get("beat_offset", 0), 0, 3600, "beat_offset")
+    # Work in the entire track's delivery clock. Avoid collapsed or tiny shots,
+    # including at the gap between two parts or before the first beat.
+    minimum = min(b-a for a, b in zip(points, points[1:]))
+    for subdivision in (1, 2, 4):
+        step = D(60) / (tempo*subdivision)
+        if step > minimum*2:
+            continue
+        grid = []
+        for t in points[1:-1]:
+            tick = ((elapsed+t-origin)/step).to_integral_value(rounding=ROUND_HALF_UP)
+            grid.append((origin+tick*step-elapsed).quantize(Q, rounding=ROUND_HALF_UP)
+                        if tick >= 0 else t)
+        aligned = [ZERO, *grid, points[-1]]
+        if all(b-a >= minimum/2 for a, b in zip(aligned, aligned[1:])):
+            snapped = sum(elapsed+t >= origin for t in grid)
+            if snapped:
+                return aligned, {"status": "beat_grid", "cuts": snapped, "subdivision": subdivision}
+    return points, {"status": "kept_original_timing"}
+
+
+def _schedule(timing, count, custom, *, controls=None, plain="", elapsed=ZERO):
     duration = D(str(timing["delivery_seconds"]))
     left, right = map(lambda x: D(str(x)), timing["keep_window"])
     if custom:
@@ -406,12 +484,16 @@ def _schedule(timing, count, custom):
         grid = D("0.01") if duration/count >= D("0.02") else D("0.0001")
         points = [ZERO] + [(duration*sum(weights[:i])/sum(weights)).quantize(grid, rounding=ROUND_HALF_UP)
                            for i in range(1, count)] + [duration]
+    alignment = None
+    if controls is not None and not custom:
+        points, alignment = _beat_cuts(controls, plain, points, elapsed)
     visible = [left+(right-left)*p/duration for p in points]
     generated = [ZERO, *visible[1:-1], D(timing["duration"])]
-    return [{"number": i+1,
-             "generation": list(map(seconds, generated[i:i+2])),
-             "visible": list(map(seconds, visible[i:i+2])),
-             "delivery": list(map(seconds, points[i:i+2]))} for i in range(count)]
+    shots = [{"number": i+1,
+              "generation": list(map(seconds, generated[i:i+2])),
+              "visible": list(map(seconds, visible[i:i+2])),
+              "delivery": list(map(seconds, points[i:i+2]))} for i in range(count)]
+    return shots, alignment
 
 
 _NUM = r"(?:[0-9]+(?:\.[0-9]+)?|[零一二两三四五六七八九十百]{1,6})"
@@ -432,26 +514,89 @@ def _quantity(raw):
     return D(result+value)
 
 
+_ONE_TAKE = re.compile(
+    r"一镜到底|(?<![a-z0-9_])(?:single (?:continuous )?(?:take|shot)|one[- ]take)(?![a-z0-9_])", re.I)
+_MUSIC_VIDEO = re.compile(
+    r"音乐录像|音乐视频|编舞|随(?:着)?节拍|舞蹈卡点|卡点|舞曲|"
+    r"(?<![a-z0-9_])(?:MV|music video|choreograph[a-z]*|K[- ]?pop)(?![a-z0-9_])", re.I)
+_REJECTED = re.compile(
+    r"(?:不要|不是|不(?:要)?(?:做|拍|用|需|是|要|采用|使用|加入|选择)|取消|而非|避免|禁止|无需|"
+    r"\b(?:not|no|never|avoid|without|don't|do not)(?: (?:a|an|the|use|make|shoot)){0,2})\s*$", re.I)
+
+
+def _positive(text, pattern):
+    for match in pattern.finditer(text):
+        before = text[max(0, match.start()-32):match.start()]
+        if not _REJECTED.search(before):
+            yield before, match
+
+
+# Explicit form-like labels need a complete value, not a range or a
+# substring of a shot number. Time units must be explicit in the label.
+_LABELED_SHOTS = re.compile(
+    r"(?:镜头(?:总数|数(?:量)?)|总镜数|\b(?:shot count|shots))\s*[:：=为]\s*"
+    r"([0-9]+|[零一二两三四五六七八九十百]{1,6})\s*(?=[，,。；;！!\n]|\.(?:\s|$)|$)", re.I)
+_LABELED_SECONDS = re.compile(
+    r"(?:总秒数|(?:总?时长|片长|全长|\bduration)\s*[(（]\s*(?:秒|s|seconds?)\s*[)）])\s*[:：=为]\s*"
+    rf"({_NUM})\s*(?=[，,。；;！!\n]|\.(?:\s|$)|$)", re.I)
+
+
 def _count_brief(text):
-    if re.search(r"(?<!不要)(?<!不是)(?<!取消)(?<!不用)一镜到底|(?<!not )(?<!no )\b(?:single (?:continuous )?(?:take|shot)|one[- ]take)\b", text, re.I):
-        return 1
-    for match in re.finditer(rf"(?<![\d.第\-–至到])({_NUM})\s*(?:个?镜头|镜(?!头|到|片|子|面|像|位)|shots?\b|cuts?\b)", text, re.I):
-        if re.search(r"(?:第|最后|倒数|前|后|下|上|每|另|开始|开头|不要|不是|而非|不需|no|not|first|last|next|previous|镜头\s*|shots?)\s*$", text[:match.start()], re.I):
+    for before, _ in _positive(text, _ONE_TAKE):
+        # “六个镜头，每镜一镜到底” describes each shot, not the entire film.
+        if not re.search(r"(?:每(?:个)?(?:镜头?|段)|each (?:shot|segment))[^，,。;；\n]{0,10}$", before, re.I):
+            return 1
+    for _, match in _positive(text, _LABELED_SHOTS):
+        if _quantity(match[1]) > 0:
+            return int(_quantity(match[1]))
+    for match in re.finditer(
+            rf"(?<![\d.第\-–至到零一二两三四五六七八九十百])({_NUM})\s*"
+            r"(?:个?镜头|镜(?!头|到|片|子|面|像|位)|-?\s*(?:shots?|cuts?)(?![a-z0-9_]))", text, re.I):
+        before = text[max(0, match.start()-32):match.start()]
+        if (_REJECTED.search(before) or re.search(
+                r"(?:第|最后|倒数|前|后|下|上|每|另|开始|开头|镜头|\b(?:first|last|next|previous|shots?))\s*$",
+                before, re.I)):
             continue
         value = _quantity(match[1])
-        if value == int(value) and (value or "cut" in match[0].lower()):
-            return int(value)+int("cut" in match[0].lower())
+        cuts = "cut" in match[0].lower()
+        if value == int(value) and (value or cuts):
+            return int(value)+int(cuts)
     return 0
+
+
+# A cutaway has its own clock, not the runtime of the film. Match a bounded
+# shot description and a return cut, never a quoted line or a time range.
+_CUTAWAY = re.compile(
+    r"(?:切(?:换)?[到至向]|\bcuts? (?:away )?to\b)[^，,。;；!！?？\n]{1,64}?"
+    rf"(?<![\d.第至到\-–—~～])({_NUM})\s*(?:秒钟?|s(?:ec(?:ond)?s?)?\b)"
+    r"(?:后)?\s*[,，。;；.]?\s*(?:再?切回|(?:then )?cuts? back\b)", re.I)
+
+
+def _cutaway_times(text, total):
+    matches = list(_positive(text, _CUTAWAY))
+    if len(matches) != 1 or len(re.findall(r"切(?:换)?[到至向回]|\bcuts? (?:away )?(?:to|back)\b", text, re.I)) != 2:
+        return ""
+    middle = _quantity(matches[0][1][1])
+    if middle < Q or total-middle < 2*Q:
+        return ""
+    start = ((total-middle)/2).quantize(Q, rounding=ROUND_HALF_UP)
+    return f"{start:f},{start+middle:f}"
 
 
 def _hint_duration(text):
     """Prefer explicit totals. Timecodes, cue positions and held beats are not a running time."""
+    for _, match in _positive(text, _LABELED_SECONDS):
+        if _quantity(match[1]) >= 1:
+            return number(_quantity(match[1]), 1, 3600, "duration")
     alternatives = []
-    for m in re.finditer(rf"(?<![\d.])({_NUM})\s*(?:秒|s(?:ec(?:ond)?s?)?(?![a-z]))", text, re.I):
+    inserts = {m.start(1) for m in _CUTAWAY.finditer(text)}
+    for m in re.finditer(rf"(?<![\d.])({_NUM})\s*(?:秒|-?\s*s(?:ec(?:ond)?s?)?(?![a-z]))", text, re.I):
         prev, after = text[max(0, m.start()-26):m.start()].strip(), text[m.end():m.end()+10].strip()
         value = _quantity(m[1])
-        if re.search(r"(?:总长|[总全]时长|全片|共计?|时长|duration|runtime|total)\s*(?:为|是|约|[:：=])?$", prev, re.I):
+        if re.search(r"(?:总长|片长|[总全]时长|全片|共计?|时长|duration|runtime|total)\s*(?:为|是|约|[:：=])?$", prev, re.I):
             return number(value, 1, 3600, "duration")
+        if m.start() in inserts:
+            continue
         if re.search(r"(?:[第前后每到至:：\-–—~～]|最后|先等|等|停|停留|停顿|等待|延迟|持续|不要|不需|不是|只剩|倒计时|保留|静止|定格|每镜|倒数|保持|(?:\bat|\bafter|\bfor|\blast|\bfirst|\bhold|\buntil|\bper))$", prev, re.I):
             continue
         if re.match(r"(?i)(?:后|前|时|内|处|再|至|到|钟?[的地]?停|钟?[的地]?静止|[-~–—～]|later\b|into\b|remaining\b|each\b)", after):
@@ -470,6 +615,19 @@ def _part_lengths(total, n):
         return [D(q + int(i < r)) for i in range(n)]
     boundaries = [(total*i/n).quantize(Q, rounding=ROUND_HALF_UP) for i in range(n+1)]
     return [b-a for a, b in zip(boundaries, boundaries[1:])]
+
+
+def analysis_fields(task):
+    """Do not turn an explicit observations-only request into creative advice."""
+    plain = task.get("plain", "")
+    fields = ("observations", "limits")
+    no_advice = re.search(r"(?:不要|不需要|无需|不必|别|不)(?:给出?|提[出供]?|添加|附加)?(?:任何)?(?:创意|创作|修改|改进|优化|拍摄|运镜)?建议|"
+                          r"\b(?:no|without|do not (?:give|offer)) (?:any )?(?:creative |editing )?(?:suggestions?|advice|recommendations?)\b",
+                          plain, re.I)
+    only = re.search(r"(?<!不要)(?<!不)(?:只|仅)(?:做|需|要)?(?:分析|观察|描述)|"
+                     r"\b(?:only analy[sz]e|only describe|observations? only|analysis only)\b", plain, re.I)
+    advice = re.search(r"建议|改进方案|改写|优化方案|\b(?:suggest\w*|advice|recommend\w*|rewrite)\b", plain, re.I)
+    return fields if no_advice or (only and not advice) else fields + ("suggestions",)
 
 
 def prepare(v):
@@ -537,6 +695,12 @@ def prepare(v):
         shots = len(marks)+1-int(marks[0] == 0)-int(marks[-1] == total)
         if not 1 <= shots <= 120:
             raise ValueError("Invalid cut count.")
+    # Only a single, explicitly sized three-shot plan can assign this window.
+    # An authored timeline, beat grid, or editing task always takes precedence.
+    if (not custom and count == 1 and shots == 3 and (explicit or inferred) and not broken
+            and not revision and op not in {"analyze", "reconstruct"}
+            and not any(_positive(plain+"\n"+unquoted(v.get("beat_notes") or "")[0], _CUT_TO_BEAT))):
+        custom = _cutaway_times(plain, total)
     if revision and shots and revision["all_count"] is None:
         warnings.append("excerpt_preserves_unknown_shot_count")
     if revision and (custom or (shots and revision["all_count"] is not None and shots != revision["all_count"])):
@@ -545,7 +709,7 @@ def prepare(v):
         warnings.append("free_crop_may_discard_keyframes")
     active = number(v.get("active_part", 1) if count > 1 else 1, 1, count, "active_part", integer=True)
     chars = number(v.get("total_chars", 0), 0, 100000, "total_chars", integer=True)
-    if profile == "auto" and re.search(r"音乐录像|编舞|随(?:着)?节拍|舞蹈卡点|卡点|舞曲|\b(?:MV|music video|choreograph\w*|K[- ]?pop)\b", plain, re.I):
+    if profile == "auto" and any(_positive(plain, _MUSIC_VIDEO)):
         profile = "mv"
     parts, elapsed = [], ZERO
     for i, length in enumerate(_part_lengths(total, count)):
@@ -559,14 +723,20 @@ def prepare(v):
                 raise ValueError("请缩小返修范围。")
         if length/n < 1:
             warnings.append("rapid_cuts_review_legibility")
-        schedule = _schedule(timing, n, custom)
+        controls = None if revision or script or op == "analyze" else v
+        schedule, alignment = _schedule(timing, n, custom, controls=controls, plain=plain, elapsed=elapsed)
+        if alignment and alignment["status"] != "beat_grid":
+            warnings.append("rhythm_"+alignment["status"])
         if revision and revision["intervals"]:
-            for row, span in zip(schedule, revision["intervals"]):
+            for row, span, original_number in zip(schedule, revision["intervals"], revision["original_numbers"]):
+                row["original_number"] = original_number
                 row["delivery"] = span
                 a, b = timing["keep_window"]
                 row["visible"] = row["generation"] = [round(a+(b-a)*x/float(length), 6) for x in span]
         parts.append({"part": i+1, "offset": seconds(elapsed), "timing": timing, "shots": schedule,
                       "target_chars": chars//count+int(i < chars % count)})
+        if alignment:
+            parts[-1]["cut_alignment"] = alignment
         elapsed += length
     if mode in ("first", "last", "first_last"):
         ratio = None
@@ -579,6 +749,6 @@ def prepare(v):
         row_locks = revision["keep_lines"] if revision else []
     return dict(channel=channel, operation=op, mode=mode, language=lang, profile=profile,
                 brief=brief, plain=plain, bindings=bindings, parts=parts, revision=revision,
-                total=seconds(total), active=active, total_chars=chars, ratio=ratio,
+                total=seconds(total), active=active, total_chars=chars, ratio=ratio, sound_mode=v.get("sound_mode"),
                 resolution=resolution, quality=quality, warnings=list(dict.fromkeys(warnings)),
                 locked=locked, script=script_lines, row_locks=row_locks), loaded

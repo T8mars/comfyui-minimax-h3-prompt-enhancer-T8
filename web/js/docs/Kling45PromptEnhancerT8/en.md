@@ -2,6 +2,8 @@
 
 Write who does what, where the shot ends and what must not change. Click **Enhance only** and connect output 1 to T8 Show Text. This node writes prompts. It does not submit, generate or edit a video.
 
+Under **Advanced → Director**, leave the chapter blank for automatic selection or enter one or two IDs. Try X844 for a timer advancing during a cutaway or X849 for repeated strikes at the same point. The full X02–X852 range requires a matching local pack and local GGUF. Built-in rules cover a subset. Check the actual selection in **Inspect** after a run.
+
 ## Choose the meaning of the input
 
 - **First / first + last / last** are time anchors. A last frame alone is a local ComfyUI host option, not a verified server capability.
@@ -23,8 +25,10 @@ Read `report_json.warnings` for placement, repeated dialogue, unchanged edits or
 
 Local GGUF exposes the model and vision projector directly below the provider. Text alone does not need a projector. Shared provider settings override local controls. T8 Offline only formats an already authored script, one line per shot.
 
-Use **Advanced** directly below the writer to switch sections: Shots, Brief, Sound, Writer and Edit. System instructions and user text can both be linked. The MV profile accepts BPM and first beat in seconds. Automatic audio estimates are not lyrics or proof of lip sync. Built-in direction works without private data. Optional verified notes stay with the local GGUF writer.
+Use **Advanced** directly below the writer to switch sections: Director, Brief, Sound, Writer, Edit, and Framing & cuts. Connected sockets stay available when you switch sections. System instructions and user text can both be linked. The MV profile accepts BPM and first beat in seconds. For automatic cuts on a beat grid, supply BPM and request “cut to the beat”. Explicit cuts, timed scripts and revisions keep their timing. Audio estimates are not lyrics or proof of lip sync. Built-in direction works without private data. Optional verified notes stay with the local GGUF writer.
 
 Cloud writing may cost money. Explicitly choose and authorize any images, sampled frames or original video (which may include sound). Multi-call writing and a single additional repair are separate opt-ins. Enhance only targets the text preview, unlike the global Run button. Copy and restore refer to an older completed draft. Process-local recovery can expire and does not transfer to a different workflow.
+
+Inspect previews the current plan, not the last cached result. Check roles again after unplugging a middle reference. With seconds and shots set to zero you can state both in the brief, e.g. “45 seconds, 60 shots”.
 
 Outputs 2–5 are JSON: settings, media bindings, timed shots and segments, and a diagnostic report. Inspect attachments, timing and downstream charges yourself. Text checks are not video validation.

@@ -103,7 +103,7 @@ class ResourceMonitor:
         return self
 
     def __exit__(self, *_args):
-        # Release the managed llama-server before taking the final resource
+        # Unload the in-process GGUF before taking the final resource
         # sample; otherwise "after_release" would actually describe a loaded
         # 17 GB model.
         local_runtime.LOCAL_QWEN_MANAGER.release()
@@ -425,7 +425,7 @@ def run_quality_acceptance(model_filename=local_runtime.DEFAULT_MODEL_FILENAME):
             "model_sha256": expected[1] if expected is not None else None,
             "mmproj_size": local_runtime.DEFAULT_MMPROJ_SIZE,
             "mmproj_sha256": local_runtime.DEFAULT_MMPROJ_SHA256,
-            "llama_cpp_tag": "b10436",
+            "llama_cpp_python_version": status["runtime_backends"][0]["version"],
         },
         "score_formula": "Equal-weight mean of deterministic contract, constraint, language, evidence, payload, official-reference and same-seed checks; no subjective score.",
         "minimum_score": 90,

@@ -93,6 +93,96 @@ class Loopback(unittest.TestCase):
         self.assertNotIn(self.args["api_key"], str((prompt, meta, bindings, plan, rep)))
         self.assertNotIn(self.args["openai_base_url"], str(rep))
 
+    def test_automatic_direction_distinguishes_exclusions_and_occlusion(self):
+        # Describing a prohibited effect is not permission to add that effect.
+        brief = "不要特效，不要变身，禁止打斗，不要循环。烟雾遮住她，风吹散后她仍立在原处。"
+        self.replies.append(shots("薄烟掠过，她的外套轮廓渐隐；薄烟移开时她仍站在原处。"))
+        data = self.run_node(prompt=brief)
+        self.assertTrue({"material", "kinetics", "loop"}.isdisjoint(data[4]["director"]["active"]))
+        sent = self.calls[-1][1]["messages"][-1]["content"]
+        self.assertIn(brief, sent)
+        self.assertIn("遮挡只改变可见范围", sent)
+        self.assertNotIn("雨滴", sent)
+        self.assertEqual(len(self.calls), 1)
+
+        self.replies.append(shots("纸片在掌心化成一片叶子，落在掌纹之间。"))
+        positive = self.run_node(prompt="不要打斗。纸片在她手里化成一片叶子。")
+        self.assertIn("material", positive[4]["director"]["active"])
+        self.assertNotIn("kinetics", positive[4]["director"]["active"])
+
+    def test_timed_listener_cue_remains_local_to_the_listeners_own_row(self):
+        brief = "0–2秒：甲说“镜头过冲，特效遮住她。”\n2–4秒：乙听完才放下笔。"
+        for off in (False, True):
+            self.replies.append(shots("甲说“镜头过冲，特效遮住她。”", "乙听完才放下笔。"))
+            options = {"performance_mode": module("performance_director").PERFORMANCE_OFF} if off else {}
+            data = self.run_node(prompt=brief, duration_seconds=0, shot_count=0, **options)
+            sent = self.calls[-1][1]["messages"][-1]["content"]
+            self.assertEqual("第2镜：听者" in sent, not off)
+            self.assertNotIn("主体与机位分开", sent)
+            self.assertNotIn("material", data[4]["director"]["active"])
+            self.assertEqual(data[0].count("镜头过冲，特效遮住她。"), 1)
+            self.assertEqual(data[4]["generation_calls"], 1)
+            self.assertEqual(data[4]["repair_calls"], 0)
+
+    def test_motion_phases_do_not_spend_the_first_strike_on_a_setup(self):
+        d = module("kling45_director")
+        for chapter, line, expected in (
+            ("X849", "同一块石板，第一锤留下浅痕，第二锤从裂口慢慢扩大，第三锤击穿。", "第一击必须在本镜落下"),
+            ("X844", "计时器开始走，切到女孩的脸，切回原位，计时器已走过两格。", "只拍反应者"),
+            ("X847", "手臂散成彩沙，露出窗框，细沙落在地面留下划痕。", "主语自身发生形变"),
+        ):
+            values = dict(prompt=line, duration_seconds=8, shot_count=3)
+            task, loaded = runtime.contract.prepare(values)
+            part = task["parts"][0]
+            report = dict(sound=module("kling45_media").sound(values, task, loaded),
+                          director={"used": [chapter]}, media_evidence={})
+            message = d.message(values, task, part, part["shots"], report, "", last=True)
+            self.assertIn(expected, message)
+            if chapter == "X849":
+                a, b, c = d._beat_notes(task, part)
+                for row, keyword in zip((a, b, c), ("第一锤", "第二锤", "第三锤")):
+                    self.assertIn(keyword, row[0])
+                self.assertIn("石板", a[0])
+            report["director"]["used"] = []
+            self.assertNotIn(expected, d.message(values, task, part, part["shots"], report, "", last=True))
+        self.assertEqual(d._numbered_beats("", "第一次，第三次，第四次", 3), [])
+
+    def test_camera_and_surface_continuity_preserve_authored_scope(self):
+        d = module("kling45_director")
+        values = dict(prompt="0–2秒：人在边线停下，机位过冲后回正。\n2–5秒：第二击使原有裂纹扩大。",
+                      duration_seconds=0, shot_count=0)
+        task, loaded = runtime.contract.prepare(values)
+        part = task["parts"][0]
+        report = dict(sound=module("kling45_media").sound(values, task, loaded), media_evidence={})
+        first, last = [d.message(values, task, part, [s], report, "", last=i == 1)
+                       for i, s in enumerate(part["shots"])]
+        self.assertIn("主体与机位分开", first)
+        self.assertNotIn("旧损伤", first)
+        self.assertIn("第2镜：让旧损伤", last)
+        self.assertNotIn("主体与机位分开", last)
+        self.assertNotIn("机位过冲", last)
+        for text, expected in (("Cut back to the pendulum.", True), ("Flashback. Cut back to the pendulum.", False),
+                               ("Do not cut back to the pendulum.", False), ("Only show a title: “Cut back to it.”", False),
+                               ("Hold on the existing crack.", False), ("The existing crack widens.", True)):
+            t = {**task, "plain": text, "language": "English"}
+            payload = dict(brief=text, write_now=[dict(id=1)])
+            self.assertEqual(bool(d._edge_notes(t, payload, report)), expected)
+            for op in ("analyze", "reconstruct"):
+                self.assertFalse(d._edge_notes({**t, "operation": op}, payload, report))
+
+    def test_batch_handoff_continues_unfinished_movement_without_an_extra_call(self):
+        d = module("kling45_director")
+        values = dict(prompt="舞者跳起，落地后前倾。", shot_count=12, duration_seconds=12)
+        task, loaded = runtime.contract.prepare(values)
+        part = task["parts"][0]
+        report = dict(sound=module("kling45_media").sound(values, task, loaded), media_evidence={})
+        text = d.message(values, task, part, part["shots"][6:], report, "右腿还在上抬。", last=True)
+        self.assertIn("右腿还在上抬", text)
+        self.assertIn("未完成的动作从中途续上", text)
+        self.assertNotIn("上个动作已结束", text)
+        self.assertNotIn("上一镜所述动作已经完成", text)
+        self.assertIn("s007", text)
+
     def test_none_deferred_and_recovery_lazy(self):
         self.assertIs(node.validate_inputs(prompt=None, task_type="text"), True)
         self.assertIsNot(node.validate_inputs(prompt="", task_type="text"), True)
@@ -127,6 +217,79 @@ class Loopback(unittest.TestCase):
         result = self.run_node(first_frame=image, media_policy="description_only", reference_context="纸袋在下方")
         self.assertNotIn("base64,", str(self.calls[1]))
         self.assertIn("no_visual_inspection", result[-1]["warnings"])
+
+    def test_unread_video_cannot_be_reconstructed_from_a_stale_hidden_script(self):
+        args = dict(task_type="reconstruct", reference_video=object(), media_policy="description_only",
+                    original_prompt="上次返修的文字与当前素材无关。")
+        for notes in ("", "  "):
+            with self.assertRaisesRegex(ValueError,"没有读到画面"):
+                self.run_node(**args, reference_context=notes)
+        self.assertEqual(self.calls,[])
+        self.replies.append(shots("雨水落入池塘。"))
+        result = self.run_node(**args, reference_context="一滴雨落下。")
+        self.assertIn("no_visual_inspection",result[-1]["warnings"])
+        self.assertEqual(len(self.calls),1)
+        self.assertNotIn(args["original_prompt"],str(self.calls[0]))
+        self.assertIn("一滴雨落下。",str(self.calls[0]))
+
+    def test_reference_attributes_not_objects_and_optional_repair(self):
+        prompt = "用两张色卡分别确定两辆车的颜色，保持左红右蓝，并排驶入隧道。"
+        args = dict(prompt=prompt, task_type="reference", target_channel="api",
+                    media_policy="description_only", reference_images={"image1":image, "image2":image},
+                    image_roles="image1:只取左车的红色\nimage2:只取右车的蓝色")
+        self.replies.extend([shots("一只手举起色卡，两辆车停住。"), shots("红车在左，蓝车在右，同向驶入隧道。")])
+        prompt_out, _, refs, _, report = self.run_node(**args, quality_mode="repair")
+        self.assertEqual([r["role"] for r in refs["bindings"]], ["只取左车的红色","只取右车的蓝色"])
+        self.assertEqual(report["repair_reasons"], ["reference_as_prop_review"])
+        self.assertEqual(report["repair_calls"], 1)
+        self.assertEqual(len(self.calls), 2)
+        self.assertNotIn("色卡", prompt_out)
+        instruction = self.calls[0][1]["messages"][1]["content"]
+        self.assertNotIn("用两张色卡", instruction)
+        self.assertIn("两辆车", instruction)
+        self.assertNotIn("一只手举起", self.calls[1][1]["messages"][1]["content"])
+        self.replies.append(shots("摄影师举起色卡。"))
+        result = self.run_node(**{**args, "prompt":"摄影师举起色卡。"})
+        self.assertIn("举起色卡", result[0])
+        self.assertNotIn("reference_as_prop_review", result[-1]["warnings"])
+
+    def test_interrupted_action_check_preserves_later_intent(self):
+        prompt = "女子在关灯前收回右手，给正在阅读的孩子留一盏灯。最后落回书页。"
+        self.replies.extend([shots("女子按下开关，灯光熄灭。"), shots("手悬在开关前收回。灯光持续照亮书页。")])
+        result = self.run_node(prompt=prompt, quality_mode="repair")
+        self.assertIn("interrupted_action_review", result[-1]["repair_reasons"])
+        self.assertEqual(result[-1]["repair_outcome"],"corrected")
+        self.assertEqual(len(self.calls),2)
+        self.assertIn("书页",result[0])
+        self.assertIn('"final_image":"落回书页"', self.calls[0][1]["messages"][1]["content"])
+        for text in ("她说“在关灯前收回手”，随后关灯。", "他在关灯前收回手，随后决定关灯。"):
+            self.replies.append(shots("她说“在关灯前收回手”。灯光熄灭。" if "她说" in text else "灯光熄灭。"))
+            self.assertNotIn("interrupted_action_review", self.run_node(prompt=text)[-1]["warnings"])
+
+    def test_clocked_excerpt_round_trip_and_exact_dialogue(self):
+        source = "0–3秒：站牌摇晃。\n3–8秒：她抬头等车。\n8–12秒：车灯亮了。"
+        self.replies.append("镜头02（3–8秒）：她低下头。")
+        result = self.run_node(prompt="改为低头。", task_type="revise", original_prompt=source,
+                               duration_seconds=0,shot_count=0,edit_excerpt="她抬头等车。")
+        self.assertEqual(result[0],source.replace("她抬头等车。","她低下头。"))
+        self.assertEqual((result[1]["delivery_seconds"],result[1]["shot_count"]),(12,3))
+        self.assertEqual(result[-1]["revision"]["original_shots"],[2])
+        self.assertEqual(result[3]["segments"][0]["shots"][0]["original_number"],2)
+        self.replies.append(shots("镜头1（0–3秒）：她轻声说请慢走。", "镜头2（3–5秒）：她挥手。"))
+        result = self.run_node(prompt="0–3秒：她说“请慢走”。\n3–5秒：她挥手。",duration_seconds=0,shot_count=0)
+        self.assertIn("“请慢走”",result[0])
+        self.assertEqual(result[0].count("镜头"),2)
+
+    def test_opt_in_music_cuts_and_original_labels_share_a_clock(self):
+        self.replies.append(shots("舞者起势。", "演员转身。", "舞者收脚。"))
+        result = self.run_node(prompt="女人跳KPOP，按拍切镜。", duration_seconds=2, shot_count=3,
+                               bpm=120, beat_offset=.25, target_channel="zzai", keep="last")
+        self.assertEqual(result[-1]["director_profile"],"mv")
+        self.assertEqual(result[-1]["source_alignment"]["cut_alignment"][0]["cuts"],2)
+        self.assertEqual([r["delivery"] for r in result[3]["segments"][0]["shots"]],
+                         [[0,.75],[.75,1.25],[1.25,2]])
+        self.assertIn("2.75",result[0])
+        self.assertEqual(result[-1]["video_generation_calls"],0)
 
     def test_reference_order_native_labels_and_counts(self):
         for ch, tags in (("api", ("@image_1", "@image_2")), ("zzai", ("图1", "图2")), ("vibex", ("@image_1", "@image_2"))):
@@ -232,6 +395,20 @@ class Loopback(unittest.TestCase):
         self.assertEqual(result[3]["segments"][0]["shots"], [])
         self.assertIn("未听原声", result[0])
         self.assertEqual(result[4]["analysis"]["observations"], "落叶")
+        self.assertIn("建议: 补风声", result[0])
+        for prompt, advice in (("只分析色彩。",False), ("只分析色彩，另给出调色建议。",True),
+                               ("观察光线，不要提建议。",False), ("Only analyze the lighting.",False),
+                               ("只分析画面，不要给创意建议。",False), ("No creative suggestions.",False),
+                               ("Report observations and offer suggestions.",True)):
+            self.replies.append('{"observations":"落叶","limits":"未听原声","suggestions":"补风声"}')
+            response = self.run_node(task_type="analyze", prompt=prompt, original_prompt="秋日，风吹动落叶。")
+            self.assertEqual("补风声" in response[0], advice)
+            self.assertEqual(set(response[-1]["analysis"]),{"observations","limits","suggestions"})
+            self.assertEqual(bool(response[-1]["analysis"]["suggestions"]),advice)
+        self.replies.append('{"observations":"天色变暗","limits":"未听原声"}')
+        only = self.run_node(task_type="analyze",prompt="只分析明暗",original_prompt="夜幕降临。")
+        self.assertIn("天色变暗",only[0])
+        self.assertNotIn("建议:",only[0])
 
     def test_locked_dialogue_and_forbidden_cut(self):
         self.replies.extend(["她转身离去。", "她说“再见”。硬切到屋顶。", "她小声说“再见”。"])
@@ -292,6 +469,43 @@ class Loopback(unittest.TestCase):
         args["prompt"] = "改台词：让她改口说‘算了’，其他不变。"
         self.replies.append("女孩说‘算了’，转身。")
         self.assertEqual(self.run_node(**args)[0], original.replace("女孩说‘等等’", "女孩说‘算了’"))
+
+    def test_timed_script_completes_only_an_empty_matching_speech_cue_without_retry(self):
+        raw = "镜头01（0–3秒）：阿青轻声说“站台的风真大”。\n镜头02（3–8秒）：她用右手压住橙色的票根，抬头等车。"
+        opts = dict(prompt=raw, duration_seconds=0, shot_count=0, total_chars=175, quality_mode="check")
+        cue = "中景，阿青独自站在站台上，风掀起衣角和发丝，她嘴唇微动，轻声说"
+        tail = "近景，她用右手压住橙色的票根防止被风吹走，抬起头目光投向前方轨道"
+        self.replies.append(shots(cue,tail))
+        text, _, _, _, report = self.run_node(**opts)
+        self.assertEqual(len(self.calls),1)
+        self.assertEqual(report["repair_calls"],0)
+        self.assertEqual(report["restored_script_dialogue_shots"],[1])
+        self.assertIn("restored_empty_script_dialogue",report["warnings"])
+        self.assertEqual(text.count("站台的风真大"),1)
+        self.assertIn("轻声说“站台的风真大”。", text.splitlines()[0])
+        self.assertIn(tail,text.splitlines()[1])
+        # The same fixture on the installed 0.4.10 wheel omits "独自"
+        # and places the reporting verb directly after the mouth movement.
+        native = "中景，阿青站在站台上，风掀起她的衣角和发丝，嘴唇微动轻声说"
+        self.replies.append(shots(native, tail))
+        answer = self.run_node(**opts)
+        self.assertIn(native+"“站台的风真大”。", answer[0])
+        self.assertEqual(answer[-1]["restored_script_dialogue_shots"],[1])
+        self.assertEqual(answer[-1]["generation_calls"],1)
+        self.assertEqual(answer[-1]["repair_calls"],0)
+        for a, b in ((cue+"“快看”。",tail), ("别人轻声说",tail), ("阿青没有轻声说",tail),
+                     ("中景，阿青和小陈同框，嘴唇微动轻声说",tail),
+                     ("中景，阿青站在站台上，另一位女子嘴唇微动轻声说",tail),
+                     ("中景，阿青站在站台上，转向身旁的人，嘴唇微动轻声说",tail),
+                     ("中景，阿青站在站台上，小红看着阿明，嘴唇微动轻声说",tail),
+                     ("中景，阿青站在老陈右侧，嘴唇微动轻声说",tail),
+                     ("阿青独自站在门前，阿红走来，轻声说",tail),
+                     ("阿青独自看海，不愿开口，轻声说",tail),
+                     ("阿青低头看鞋。",tail), (cue,tail+"，她说“站台的风真大”。"),
+                     ("阿青和小陈同框，小陈轻声说",tail)):
+            self.replies.append(shots(a,b))
+            with self.assertRaisesRegex(ValueError,"漏写|放错"):
+                self.run_node(**opts)
 
     def test_script_positions_do_not_move_and_offline_does_not_duplicate_labels(self):
         raw = "0-2秒：老人说‘来了’。\n2-7秒：门合上。"
@@ -377,6 +591,105 @@ class Loopback(unittest.TestCase):
 
 
 class VideoEvidence(unittest.TestCase):
+    def test_short_video_measures_both_changes_and_never_paints_labels_or_padding(self):
+        import av
+        stream = BytesIO()
+        with av.open(stream, "w", format="mp4") as output:
+            track = output.add_stream("mpeg4", rate=2)
+            track.width, track.height, track.pix_fmt = 128, 96, "yuv420p"
+            for color in range(3):
+                image = np.zeros((96, 128, 3), np.uint8)
+                image[:, :, color] = 255
+                for _ in range(2):
+                    for packet in track.encode(av.VideoFrame.from_ndarray(image, format="rgb24")):
+                        output.mux(packet)
+            for packet in track.encode(None):
+                output.mux(packet)
+        stream.seek(13)
+
+        class Clip:
+            def get_active_trim_window(self):
+                return 0, 3
+
+            def get_stream_source(self):
+                return stream
+
+            def get_duration(self):
+                return 3
+
+        for fps, times, intervals in [(2,[0,.5,1,1.5,2,2.5],[[.5,1],[1.5,2]]),
+                                      (1,[0,1,2,2.5],[[0,1],[1,2]])]:
+            sheets, info = runtime.media.sample_clip(Clip(),fps,1)
+            self.assertEqual(stream.tell(),13)
+            self.assertEqual(info["samples"],times)
+            self.assertEqual(info["possible_cut_intervals"],intervals)
+            self.assertEqual([x[0] for x in info["sample_time_mean_rgb"]],times)
+            self.assertEqual(len(sheets),1)
+            height, width = sheets[0].shape[1:3]
+            layout = info["sample_layout"][0]
+            self.assertEqual(layout["rows"] * layout["columns"],len(times))
+            self.assertEqual(height * width,128*96*len(times))
+            # Compression may turn 255 into 253: tolerate that, but not
+            # artificial dark gutters or white timestamp labels.
+            self.assertTrue(np.all(sheets[0].max(axis=-1) >= 240))
+            self.assertTrue(np.all(np.sort(sheets[0],axis=-1)[...,1] < 10))
+
+        # A short sequence fits the local visual budget without any grid.
+        single, info = runtime.media.sample_clip(Clip(),2,3,individual=True)
+        self.assertEqual(len(single),3)
+        self.assertTrue(info["spatially_uniform_samples"])
+        self.assertEqual([x["sample_times"] for x in info["sample_layout"]],[[0,.5],[1,1.5],[2,2.5]])
+        self.assertEqual([int(np.argmax(img[0,0,0])) for img in single],[0,1,2])
+        base = dict(operation="reconstruct",script=[],locked=[])
+        for plain, wanted in (("依次重建三个镜头，每镜只写主体的颜色和位置。",True),
+                              ("Only describe the shapes in each view.",True),
+                              ("先只写颜色，然后镜头跟拍她的动作。",False),
+                              ("Only describe the camera motion.",False),
+                              ("将拍摄素材改成动作片。",False)):
+            self.assertEqual(runtime.director._states_only(dict(base,plain=plain)),wanted)
+        cues = [{}, {}, {}]
+        shots = [{"delivery":[i,i+1]} for i in range(3)]
+        self.assertTrue(runtime.director._map_views(cues,shots,info,0,3))
+        self.assertEqual([c["video_pages"] for c in cues],[[1],[2],[3]])
+        # Use delivery offsets, not generated or padded time. A requested
+        # retime is not a license to pretend the source and cut align.
+        cues = [{}]
+        self.assertTrue(runtime.director._map_views(cues,shots[:1],info,2,3))
+        self.assertEqual(cues,[{"video_pages":[3]}])
+        for unavailable in ({"duration":3}, {**info,"duration":6}):
+            cues = [{}]
+            self.assertFalse(runtime.director._map_views(cues,shots[:1],unavailable,0,3))
+            self.assertEqual(cues,[{}])
+        compact, _ = runtime.media.sample_clip(Clip(),2,2,individual=True)
+        self.assertLessEqual(len(compact),2)
+
+    def test_analysis_does_not_present_transition_inferences_as_observations(self):
+        for observed, keep in (("画面由亮转暗。变化发生在固定的时间间隔内，没有渐变或混合过渡。","画面由亮转暗。"),
+                               ("The samples differ. A hard cut occurs at regular intervals.","The samples differ.")):
+            diag = {"warnings":[]}
+            result = runtime.output._sampled_analysis(
+                dict(observations=observed, limits="看不到精确过渡。", suggestions="考虑使用硬切。"),diag,True)
+            self.assertEqual(result["observations"],keep)
+            self.assertEqual(result["limits"],"看不到精确过渡。")
+            self.assertEqual(result["suggestions"],"考虑使用硬切。")
+            self.assertEqual(diag["unverified_model_timing"]["observations"],observed)
+        for original, visible in (
+            ("画面初始为纯红色，随后瞬间切换至纯绿色，最后变为纯蓝色。","画面初始为纯红色，随后切换至纯绿色，最后变为纯蓝色。"),
+            ("Red immediately changes to green.","Red changes to green."),
+            ("背景变蓝。随后发生瞬时跳变。","背景变蓝。"),
+        ):
+            report = {"warnings":[]}
+            view = runtime.output._sampled_analysis(
+                dict(observations=original, limits="观察不完整。", suggestions=""),report,True)
+            self.assertEqual(view["observations"],visible)
+            self.assertEqual(report["unverified_model_timing"]["observations"],original)
+        for limit, zh in (("无",True), ("未发现明显盲区。",True), ("No limitations.",False)):
+            report = {"warnings":[]}
+            view = runtime.output._sampled_analysis(
+                dict(observations="Red square.", limits=limit, suggestions=""),report,zh)
+            self.assertIn("采样间隔" if zh else "between samples",view["limits"])
+            self.assertEqual(report["unverified_model_timing"]["limits"],limit)
+
     def test_active_window_has_real_samples_and_gap_warning(self):
         import av
         stream = BytesIO()

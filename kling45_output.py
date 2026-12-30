@@ -4,16 +4,21 @@ from __future__ import annotations
 import json
 import re
 
-from .kling45_contract import SENSITIVE, line_stamp, _parse_seconds, _quotes, encode, number, spoken_words, unquoted
+from .kling45_contract import (SENSITIVE, _SPEECH, _parse_seconds, _quotes, analysis_fields, encode, line_stamp, number,
+                               spoken_words, unquoted)
 from .provider_transport import strip_inline_reasoning
-from .kling45_continuity import audit
+from .kling45_continuity import audit, brief_conflicts
 
 _TAG = re.compile(r"(?i)@(?:image|video|audio|图片?|视频|音频|picture)[_ -]*\d*|(?<!\w)<(?:image|audio|video)\d+>")
 _FOREIGN = re.compile(r"(?i)(?:^|\n)\s*(?:global_prompt|local_prompts?|overall_soundscape|"
                       r"integrated_multimodal_description|non_diegetic_music|reasoning_content|"
                       r"提示词(?:如下)?|思考过程|analysis|assistant|最终答案)\s*[:：]|<\|(?:im_|channel|assistant)|</?think\b")
-_CUT = re.compile(r"(?i)(?<!不)(?<!无)(?<!避免)(?:硬切|跳切|切换至|切到|反打镜头|切入特写)|\b(?:cut to|jump cut|hard cut|cutaway to)\b")
-_POSITION = re.compile(r"(?i)^\s*(?:shot|镜头)\s*#?\s*\d+\s*[:：.、]?\s*")
+_CUT = re.compile(r"(?i)硬切|跳切|切换[至到]|切[到至]|反打镜头|切入特写|\b(?:cut to|jump cut|hard cut|cutaway to)\b")
+_NO_CUT = re.compile(
+    r"(?:(?:焦点|对焦点|视线|注意力)(?:平滑|缓慢|逐渐|迅速|从[^，,。；;!?\n]{1,18})?|"
+    r"(?:不|无|未|没有|避免|杜绝|禁止|不要|不能|无需|不可|不许|别)(?:使用|出现|任何|再|做){0,2})\s*$"
+    r"|\b(?:no|not|never|without|avoid|don't)(?: using| any| a| an){0,2}\s*$", re.I)
+_POSITION = re.compile(r"(?i)^\s*(?:(?:shot|镜头?)\s*#?\s*\d+|第\s*\d+\s*镜头?)\s*[:：.、]?\s*")
 _GROUP = re.compile(r"(?i)(?:(?:第|镜头|shots?)\s*\d+\s*(?:[-～~–—]|到|至)\s*\d+\s*(?:镜|shots?)?|(?:\d+个(?:镜头|快切)))")
 
 
@@ -31,6 +36,91 @@ def _unique(items):
     if len(dict(items)) != len(items):
         raise InvalidDraft("Duplicate JSON field")
     return dict(items)
+
+
+def _restore_speech(task, text):
+    """Restore the user's quote marks after an explicit reporting verb, never infer dialogue."""
+    if not text or not task["locked"] or task["revision"]:
+        return text
+    brief = task["brief"]
+    spoken = set(spoken_words(brief)).intersection(task["locked"])
+    if not spoken:
+        return text
+    for a, b in _quotes(brief):
+        if b is None:
+            break
+        word = brief[a+1:b-1]
+        if word not in spoken or text.count(word) != 1 or brief.count(word) != 1:
+            continue
+        pos = text.index(word)
+        end = pos + len(word)
+        if (pos and end < len(text) and text[pos-1] != brief[a]
+                and any(i == pos-1 and j == end+1 for i, j in _quotes(text))):
+            text = text[:pos-1] + brief[a:b] + text[end+1:]
+            continue
+        if not _SPEECH.search(text[max(0, pos-40):pos]) or not re.match(r"[\s，,。；;？！.!?…]|$", text[end:]):
+            continue
+        masked, broken = unquoted(text)
+        if not broken and masked[pos:end] == word:
+            text = text[:pos] + brief[a:b] + text[end:]
+    return text
+
+
+_SINGLE_LINE = re.compile(
+    r"(?P<who>[\u3400-\u9fff]{1,6}?|[A-Z][a-z]{1,20})\s*"
+    r"(?P<verb>(?:轻声|低声|小声|大声|微笑着|轻轻|缓缓)?(?:说(?:道)?|问(?:道)?|低语|喊(?:道)?|回答)|"
+    r"says|asks|whispers|replies|shouts)\s*[:：,，]?\s*")
+
+
+# A name at the beginning of a sentence is not enough: an intervening
+# clause can introduce a different speaker. Only bridge a simple solo pose,
+# optional wind movement and a visible speech cue, never arbitrary prose.
+_SPEECH_BRIDGE = re.compile(
+    r"(?:独自|一人)?(?:低头|抬头|转身|[站立坐靠蹲](?:着|立)?(?:[在于]"
+    r"(?:空荡荡?的|空旷的|安静的)?(?:站台|月台|车站|街道|路口|窗|门|房间|海|桥|走廊|"
+    r"舞台|镜头|桌|椅子|长椅|沙发|台阶|阳台|屋顶|岸|树|雨|风|雪|灯光)(?:前|边|上|下|中|里)?)?)"
+    r"[，,；;]\s*(?:(?:微|轻|晚|寒|冷|海)?风(?:轻轻)?(?:吹起|掀起|吹动|拂过)"
+    r"(?:[她他]的?)?(?:衣角|发丝|头发|长发)(?:[和与、](?:衣角|发丝|头发|长发))?[，,；;]\s*)?"
+    r"(?:[她他]的?)?(?:嘴唇|双唇|嘴角|唇瓣|唇部)"
+    r"(?:微微|轻轻|微|轻|缓缓)?(?:动|张|启|颤动|开合)[，,]?")
+
+
+def complete_empty_dialogue(task, rows):
+    """Fill an empty speech slot from the same complete timed script only.
+
+    A generated action ending at a reporting verb is not permission to
+    invent a line, move one, replace different words or pick a new speaker.
+    """
+    if (not task["script"] or len(task["script"]) != len(rows) or task["revision"]
+            or task.get("sound_mode") == "silent" or not any(task["row_locks"])):
+        return []
+    existing = "\n".join(_join(r, True) for r in rows)
+    completed = []
+    for index, (source, locks, row) in enumerate(zip(task["script"], task["row_locks"], rows), 1):
+        if len(locks) != 1 or locks[0] in existing or task["brief"].count(locks[0]) != 1:
+            continue
+        quotes = list(_quotes(source))
+        if len(quotes) != 1:
+            continue
+        start, stop = quotes[0]
+        if stop is None or source[start+1:stop-1] != locks[0] or source[stop:].strip() not in ("","。",".","!","！","?","？"):
+            continue
+        actor = _SINGLE_LINE.fullmatch(source[:start])
+        action = row["action"].rstrip("，,：:。 .")
+        if not actor or list(_quotes(_join(row, True))) or row["sound"].strip():
+            continue
+        who, verb = actor["who"], actor["verb"]
+        if not action.endswith(verb):
+            continue
+        lead = action[:-len(verb)].rstrip()
+        named = re.search(r"(?:^|[，。；,;.!?！？\s])" + re.escape(who) + r"$", lead)
+        if not named:
+            mark = re.match(r"(?:(?:[大小]?[远全中近]景|特写|半身镜头)[，,]\s*)?" + re.escape(who), lead)
+            if not mark or lead.count(who) != 1 or not _SPEECH_BRIDGE.fullmatch(lead[mark.end():]):
+                continue
+        row["action"] = action + source[actor.end("verb"):]
+        completed.append(index)
+    return completed
 
 
 def _dedup_spoken_sound(task, action, sound):
@@ -81,6 +171,26 @@ def _is_voice_echo(words, task, action, sound):
     return False
 
 
+def _strip_writer_heading(value):
+    """The host owns shot labels and timestamps. Don't turn multiple shots into one."""
+    if not value:
+        return value
+    marks = [line_stamp(line) for line in value.splitlines()]
+    if any(marks[1:]):
+        raise InvalidDraft("一个镜头里包含多段时间码。请让写词模型逐镜返回正文。")
+    stamp = marks[0]
+    if stamp:
+        value = value[stamp.end():].lstrip(" \t]】)）:：、,.，")
+    return _POSITION.sub("", value).strip()
+
+
+# Some small writers copy a batch handoff as an editing note. Strip only a
+# generic trailing production cue after a real action, never a named move.
+_HANDOFF_NOTE = re.compile(r"[，,；;](?:(?:做|做好|作好)准备|准备|蓄力|以便|惯性|顺势)?"
+                           r"(?:进入|衔接|带向|延续至|接上|过渡到|引出|迎接)"
+                           r"下一(?:组|段|个)(?:的)?(?:高难度)?(?:组合)?动作[。！.!]?$")
+
+
 def parse_draft(raw, task, expected, *, keyed=None):
     """Accept JSON, a list, or a plain one-shot answer from a non-schema writer."""
     text = strip_inline_reasoning(safe_text(raw)).strip().lstrip("\ufeff")
@@ -92,15 +202,18 @@ def parse_draft(raw, task, expected, *, keyed=None):
     try:
         obj = json.loads(text, object_pairs_hook=_unique)
     except (json.JSONDecodeError, RecursionError) as exc:
-        if expected == 1 and not analyst and not text.startswith(("{", "[")) and chr(96)*3 not in text:
+        if (expected == 1 and not analyst and chr(96)*3 not in text
+                and (not text.startswith(("{", "[")) or line_stamp(text))):
             obj = [{"text": text}]
         else:
             raise InvalidDraft("写词模型未返回完整 JSON。请检查输出 Token 或启用一次修正。") from exc
     if analyst:
-        keys = ("observations", "limits", "suggestions")
+        keys = analysis_fields(task)
         if not isinstance(obj, dict) or not all(isinstance(obj.get(k), str) and obj[k].strip() for k in keys):
-            raise InvalidDraft("Analysis requires observations, limits and suggestions.")
-        return [{k: safe_text(obj[k].strip()) for k in keys}]
+            raise InvalidDraft("Analysis requires: "+", ".join(keys))
+        result = {k: safe_text(obj[k].strip()) for k in keys}
+        result.setdefault("suggestions", "")  # Preserve the established analysis report schema.
+        return [result]
     if keyed and isinstance(obj, dict) and "shots" not in obj:
         if set(obj) != set(keyed):
             raise InvalidDraft("长分镜镜号缺失或重复，请检查本批次镜号。")
@@ -126,12 +239,20 @@ def parse_draft(raw, task, expected, *, keyed=None):
             value = safe_text(value.strip())
             if _FOREIGN.search(value) or chr(96)*3 in value or _GROUP.search(unquoted(value)[0]):
                 raise InvalidDraft("Shot summary, markup or reasoning found in a shot.")
-            values.append(_POSITION.sub("", value).strip())
+            # Revisions verify each echoed time against the actual source before splicing.
+            values.append(value if task["revision"] and line_stamp(value) else _strip_writer_heading(value))
         camera, action, sound = values
         if not action or action in ("...", "…", "同上", "略", "N/A"):
             raise InvalidDraft("Missing action. Do not use a placeholder.")
         if task["revision"] and (camera or sound):
             raise InvalidDraft("Return only the replacement text for each selected excerpt.")
+        if (keyed and not task["script"] and not task["locked"] and not task["row_locks"]
+                and "下一" not in task["plain"] and not task["revision"]):
+            marker = _HANDOFF_NOTE.search(action)
+            if marker and marker.start() >= 6 and not unquoted(action)[1]:
+                action = action[:marker.start()].rstrip() + "。"
+        action = _restore_speech(task, action)
+        sound = _restore_speech(task, sound)
         rows.append(dict(camera=camera, action=action, sound=_dedup_spoken_sound(task, action, sound)))
     return rows
 
@@ -264,14 +385,34 @@ def _restore_spoken_edge(edit, index, value):
     return value
 
 
+def _motion_echo(task, prior, first):
+    """A dense MV handoff is a state to continue, not a line to perform twice."""
+    if not prior or task["profile"] != "mv" or re.search(
+            r"重复|反复|循环|重放|回放|再做|再跳|\b(?:repeat\w*|loop\w*|replay\w*)\b", task["plain"], re.I):
+        return False
+    tail = unquoted(prior.rstrip().rsplit("\n", 1)[-1])[0].strip(" \t，,。；;.!！?？")
+    if not tail:
+        return False
+    split = r"[，,。；;.!！?？]"
+    phrase = re.split(split, tail)[-1].strip()
+    if len(phrase) < 12 or phrase in task["brief"] or any(s in phrase for s in task["locked"]):
+        return False
+    if not re.search(r"摆动|甩动|转身|旋转|弹起|踢出|迈出|跃起|挥动|蹬地|踏出|滑行|冲刺|腾空|"
+                     r"\b(?:swings?|spins?|leaps?|kicks?|springs?|slides?|jumps?|strides?)\b", phrase, re.I):
+        return False
+    return any(s.strip() == phrase for s in re.split(split, unquoted(first)[0]))
+
+
 def issues_for(task, part, rows, *, final=False, prior="", start=0):
     if task["operation"] == "analyze":
         return []
     issues = []
     text = "\n".join(_join(x, task["language"] == "中文") for x in rows)
     check_refs(text, task, require_all=False)
-    if len(part["shots"]) == 1 and not task["revision"] and _CUT.search(unquoted(text)[0]):
-        issues.append("one_take_contains_cuts")
+    if len(part["shots"]) == 1 and not task["revision"]:
+        plain = unquoted(text)[0]
+        if any(not _NO_CUT.search(plain[max(0, m.start()-32):m.start()]) for m in _CUT.finditer(plain)):
+            issues.append("one_take_contains_cuts")
     if not task["revision"] and len(part["shots"]) >= 12:
         seen = set(prior.splitlines())
         for row in rows:
@@ -286,11 +427,23 @@ def issues_for(task, part, rows, *, final=False, prior="", start=0):
             issues.append("repeated_handoff_review")
     if len({x["action"].strip() for x in rows}) < len(rows) and not task["revision"]:
         issues.append("repeated_action")
-    if (task["quality"] != "off" and len(text) > 45 and not task["revision"]
-            and not task["locked"]):
-        cjk = len(re.findall(r"[\u3400-\u9fff]", text))
-        if ((task["language"] == "中文" and cjk < 3)
-                or (task["language"] == "English" and cjk > len(text)*.25)):
+    if task["quality"] != "off" and not task["revision"]:
+        issues.extend(brief_conflicts(task, text))
+        if len(part["shots"]) >= 12 and not task["script"]:
+            # A camera change cannot hide a verbatim replay of an earlier action.
+            if (any(len(row["action"]) >= 16 and row["action"] in prior for row in rows)
+                    or _motion_echo(task, prior, rows[0]["action"])):
+                issues.append("replayed_action_review")
+            if len(task["brief"]) >= 36 and task["brief"] in text:
+                issues.append("brief_echo_review")
+        # Quoted dialogue and protected signage may intentionally use a different language.
+        body = unquoted(text)[0]
+        for word in task["locked"]:
+            body = body.replace(word, " ")
+        cjk = len(re.findall(r"[\u3400-\u9fff]", body))
+        latin = len(re.findall(r"[A-Za-z]", body))
+        if ((task["language"] == "中文" and cjk < 3 and latin >= 18)
+                or (task["language"] == "English" and cjk >= 4 and cjk*3 > latin)):
             issues.append("wrong_output_language")
     if task["row_locks"]:
         for n, row in enumerate(rows, start):
@@ -371,7 +524,7 @@ def _render_revision(v, task, strings, report):
                 report["warnings"].append("extracted_target_only_from_edit")
             if "\n" in value.strip() or "\r" in value.strip():
                 raise InvalidDraft("返修仅应返回所选镜的替换内容。")
-        else:
+        if not edit["intervals"] or edit.get("by_excerpt") and not i:
             trimmed = _trim_neighbour_echo(original, a, b, value)
             if value != trimmed:
                 report["warnings"].append("extracted_target_only_from_edit")
@@ -389,6 +542,7 @@ def _render_revision(v, task, strings, report):
     for (a, b, _), text in reversed(list(zip(chunks, strings))):
         result = result[:a]+text+result[b:]
     report["revision"] = {"requested": edit.get("requested"), "scope": edit["intervals"],
+                          "original_shots": edit.get("original_numbers", []),
                           "changed_spans": [{"start": a, "end": b, "replacement_chars": len(new)}
                                             for (a, b, old), new in zip(chunks, strings) if old != new],
                           "protected_text": "preserved_by_splice"}
@@ -410,16 +564,47 @@ def _limits(prompt, task):
 _TIME_CLAIM = re.compile(r"(?i)(?:\d+(?:\.\d+)?\s*(?:秒|秒钟|s(?:ec(?:ond)?s?)?(?![a-z])|毫秒)|(?<!\d)\d{1,2}:\d{2}(?!\d))")
 
 
+_UNVERIFIED_SPEED = re.compile(
+    r"(?:瞬间|瞬时|立即|即刻|骤然|突然|逐渐|缓慢|快速)(?:地)?(?=切换|转变|转为|变为|变成|变化|转换|变[暗亮])|"
+    r"\b(?:instantly|instantaneously|immediately|suddenly|abruptly|gradually|quickly|slowly)\s+"
+    r"(?=(?:change|switch|turn|shift|become|transition)(?:s|d|es|ed)?\b)", re.I)
+_TRANSITION_CLAIM = re.compile(
+    r"(?:固定|相同|均匀|规律)的?(?:时间)?间隔|等间隔(?:切换|变换|变化)|硬切|跳切|交叉淡化|(?:瞬间|瞬时|突然|骤然)跳变|"
+    r"(?:没有|无|未使用|采用|通过|呈现|发生)(?:任何|明显的?)?(?:渐变|淡入|淡出|叠化|过渡)|"
+    r"\b(?:hard cuts?|jump cuts?|cross[- ]?fades?|(?:fixed|regular|equal) (?:time )?intervals?|"
+    r"no (?:fade|transition)|fades? (?:in|out))\b", re.I)
+_UNCERTAIN = re.compile(r"无法|不能|未确认|不确定|看不出|不足以|可能|未必|"
+                        r"\b(?:cannot|can.t|unclear|not (?:known|verified)|might|could|possibly)\b", re.I)
+
+
 def _sampled_analysis(row, report, zh):
     """Keep speculative model timing apart from measured, sparse clip evidence."""
     result = dict(row)
     unverified = {}
     for key in ("observations", "limits"):
+        if key == "limits" and re.fullmatch(
+            r"(?:(?:无|没有|未发现|不存在)(?:明显的?)?(?:局限性?|盲区|限制)?|"
+            r"none|n/?a|no (?:known )?(?:limitations?|blind spots?))[。.!！\s]*", row[key].strip(), re.I
+        ):
+            unverified[key] = row[key]
+            result[key] = "采样间隔内的变化未确认。" if zh else "Changes between samples are not verified."
+            continue
         sentences = re.split(r"(?<=[。？！!?；;\n])|(?<=\.)\s+", row[key])
-        if not any(_TIME_CLAIM.search(s) for s in sentences):
+        verified = []
+        for sentence in sentences:
+            if _TIME_CLAIM.search(sentence):
+                continue
+            if key == "observations" and not _UNCERTAIN.search(sentence):
+                if _TRANSITION_CLAIM.search(sentence):
+                    continue
+                # The order may be directly visible, but the speed of a
+                # change between two sampled views is not.
+                sentence = _UNVERIFIED_SPEED.sub("", sentence)
+            verified.append(sentence)
+        if verified == sentences:
             continue
         unverified[key] = row[key]
-        clean = ("" if zh else " ").join(s.strip() for s in sentences if not _TIME_CLAIM.search(s)).strip()
+        clean = ("" if zh else " ").join(s.strip() for s in verified).strip()
         if not clean:
             if key == "observations":
                 clean = "见上方抽帧记录。" if zh else "See the measured samples above."
@@ -469,7 +654,7 @@ def outputs(v, task, drafts, report):
         if task["operation"] == "analyze":
             labels = ("观察", "盲区", "建议") if zh else ("Observed", "Limits", "Suggestions")
             view = _sampled_analysis(rows[0], report, zh) if report.get("video_samples") else rows[0]
-            prompt = "\n".join(f"{k}: {x}" for k, x in zip(labels, view.values()))
+            prompt = "\n".join(f"{k}: {x}" for k, x in zip(labels, view.values()) if x)
             data = []
             settings["mode"] = "analysis_only"
             report["analysis"] = view

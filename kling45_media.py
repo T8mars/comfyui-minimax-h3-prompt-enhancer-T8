@@ -114,7 +114,57 @@ def _thumbnail(frame):
                           format="rgb24").to_image()
 
 
-def sample_clip(video, fps, pages):
+def _sample_page(group):
+    """Use actual pixels, not a dark filmstrip that small writers mistake for scenery."""
+    from PIL import Image
+
+    images = [f.image for f in group]
+    n = len(images)
+    w, h = images[0].size
+    if any(image.size != (w,h) for image in images):
+        # An adaptive stream can change aspect ratio mid-clip. Never stretch
+        # or crop its contents just to make the filmstrip uniform.
+        columns = min(3, math.ceil(math.sqrt(n)))
+        return (np.asarray(_contact_sheet(group, "clip"), dtype=np.uint8)[None],
+                dict(rows=math.ceil(n/columns), columns=columns, frames=n, annotated=True))
+    # Use complete rows only (including prime sample counts) in chronological
+    # order. Keep the old per-tile pixel budget and bound either dimension.
+    columns = min((c for c in range(1,n+1) if n%c==0),
+                  key=lambda c: abs(math.log((w*c)/(h*(n//c)))))
+    rows = n//columns
+    scale = min(1., math.sqrt(90000/(w*h)), 1200/(w*columns), 1200/(h*rows))
+    if scale < 1:
+        w, h = max(1,int(w*scale)), max(1,int(h*scale))
+        images = [image.resize((w,h),Image.Resampling.LANCZOS) for image in images]
+    tiles = np.stack([np.asarray(image,dtype=np.uint8) for image in images])
+    sheet = tiles.reshape(rows,columns,h,w,3).transpose(0,2,1,3,4).reshape(1,rows*h,columns*w,3)
+    return sheet, dict(rows=rows, columns=columns, frames=n, annotated=False)
+
+
+def _sample_pages(sent, pages, individual):
+    # Prefer independent, time-labelled views when the local context permits.
+    # Adjacent *identical* samples can share one image; a later return to the
+    # same frame after a change must remain a separate event in the sequence.
+    if individual and pages > 1:
+        runs = []
+        previous = None
+        for frame in sent:
+            pixels = np.asarray(frame.image)
+            if previous is None or not np.array_equal(previous, pixels):
+                runs.append([])
+            runs[-1].append(frame)
+            previous = pixels
+        if len(runs) <= pages:
+            output = []
+            for group in runs:
+                page, layout = _sample_page(group[:1])
+                layout["sample_times"] = [round(frame.timestamp,4) for frame in group]
+                output.append((page,layout))
+            return output
+    return [_sample_page(group) for group in _balanced_chunks(sent, math.ceil(len(sent)/9))]
+
+
+def sample_clip(video, fps, pages, *, individual=False):
     """Decode only the active timeline. Include the first and final valid frames.
     Use both sides of large sampled visual changes as *candidates*, not true cuts.
     """
@@ -173,32 +223,38 @@ def sample_clip(video, fps, pages):
         raise ValueError("视频区间未解出画面，请检查首尾与时间戳。")
     signatures = [np.asarray(f.image.resize((24, 14)), dtype=np.float32) for f in frames]
     diffs = [float(np.mean(np.abs(a-b))) for a, b in zip(signatures, signatures[1:])]
-    threshold = max(27, 2.2 * float(np.median(diffs))) if diffs else 27
+    # A short clip may change substantially on *every* sample. The median
+    # alone would then put the detection threshold above even a full cut.
+    threshold = min(96, max(27, 2.2 * float(np.median(diffs)))) if diffs else 27
     limit = min(len(frames), max(1, pages)*9)
     chosen = {0, len(frames)-1}
-    pairs = []
-    for i in sorted(range(len(diffs)), key=lambda x: -diffs[x]):
-        if diffs[i] < threshold or len(pairs) >= max(1, limit//4):
-            break
+    changes = sorted((i for i,d in enumerate(diffs) if d>=threshold), key=lambda i: -diffs[i])
+    for i in changes[:max(1, limit//4)]:
         chosen.update((i, i+1))
-        pairs.append([round(frames[j].timestamp, 4) for j in (i, i+1)])
     while len(chosen) < limit:
         # Fill the largest unseen temporal gaps, not just the first few seconds.
         remaining = (i for i in range(len(frames)) if i not in chosen)
         chosen.add(max(remaining, key=lambda i: min(abs(frames[i].timestamp-frames[j].timestamp) for j in chosen)))
+    # The reservation above controls frame selection, not which changes
+    # can be reported. Count every strong adjacent pair actually provided.
+    pairs = [[round(frames[j].timestamp, 4) for j in (i,i+1)]
+             for i in changes if i in chosen and i+1 in chosen]
     sent = [frames[i] for i in sorted(chosen)]
     timestamps = [round(x.timestamp, 4) for x in sent]
     # Numeric anchors are derived from the thumbnail pixels, not a model's
     # interpretation of small timestamp labels. Do not imply continuous coverage.
-    anchors = {timestamps[0], timestamps[-1], *(v for pair in pairs[:6] for v in pair)}
+    anchors = (set(timestamps) if len(sent)<=12 else
+               {timestamps[0], timestamps[-1], *(v for pair in pairs[:6] for v in pair)})
     mean_rgb = [[t, *np.rint(np.asarray(f.image).mean(axis=(0, 1))).astype(int).tolist()]
                 for t, f in zip(timestamps, sent) if t in anchors]
-    chunks = _balanced_chunks(sent, math.ceil(len(sent)/9))
-    sheets = [np.asarray(_contact_sheet(group, "clip"), dtype=np.uint8)[None] for group in chunks]
+    pages_with_layout = _sample_pages(sent, pages, individual)
+    sheets = [page for page, _ in pages_with_layout]
     report = {"start": round(start, 4), "duration": round(duration, 4), "time_source": "fps_fallback" if fallback else "PTS",
               "samples": timestamps, "possible_cut_intervals": sorted(pairs), "continuous_coverage": False,
-              "sample_time_mean_rgb": mean_rgb,
+              "sample_time_mean_rgb": mean_rgb, "sample_layout": [layout for _,layout in pages_with_layout],
               "largest_gap": round(max((b-a for a, b in zip(timestamps, timestamps[1:])), default=0), 5)}
+    if all((np.ptp(np.asarray(f.image), axis=(0,1)) <= 3).all() for f in sent):
+        report["spatially_uniform_samples"] = True
     return sheets, report
 
 
@@ -219,6 +275,7 @@ def assets_for(v, task, loaded, report, *, local, strata, offline, capacity):
                      or v.get("allow_cloud_media") is not True):
         raise ValueError("原片（可能含声）仅可显式授权给支持视频的写词渠道；其他请用抽帧。")
     evidence = report["media_evidence"]
+    described = bool((v.get("reference_context") or "").strip())
     assets = []
     images = sum(b["kind"] == "image" for b in task["bindings"])
     for b in task["bindings"]:
@@ -227,28 +284,34 @@ def assets_for(v, task, loaded, report, *, local, strata, offline, capacity):
             evidence[slot] = "local_energy_only" if report["sound"]["measured"] else "unread"
             continue
         if not use_visual:
-            evidence[slot] = "description_only" if v.get("reference_context") or b["role"] not in ("", slot) else "unread"
+            evidence[slot] = "description_only" if described or b["role"] not in ("", slot) else "unread"
             continue
         clip = b["kind"] == "video"
         if clip and not original and not strata:
             sheets, metadata = sample_clip(loaded[slot], v.get("local_video_sample_fps", 2),
-                                           max(1, min(5, capacity-images)))
+                                           max(1, min(5, capacity-images)), individual=local)
             report["video_samples"] = metadata
             evidence[slot] = "timestamped_samples_not_audio"
             for i, sheet in enumerate(sheets, 1):
-                assets.append({"kind": "image", "label": f"reference_video page {i}/{len(sheets)}; "
-                               "sampled frames in reading order, printed times only, not a collage to draw",
+                times = metadata["sample_layout"][i-1].get("sample_times")
+                note = (f"one view at sample time(s) {times} s" if times else
+                        "sampled frames in reading order, not a collage or border to draw")
+                assets.append({"kind": "image", "label": f"reference_video page {i}/{len(sheets)}; "+note,
                                "role": "analysis", "value": sheet})
             continue
         evidence[slot] = ("original_video_with_possible_audio" if original else "strata_sampled_frames") if clip else "image"
         assets.append({"kind": b["kind"], "label": slot, "value": loaded[slot], "role": b["input_role"]})
-    if task["operation"] in ("analyze", "reconstruct") and not (
-            assets or report["sound"]["measured"] or v.get("original_prompt") or v.get("reference_context")):
-        raise ValueError("拆片需要可读取的画面、实测节拍或说明，不能仅凭未读取绑定推断内容。")
+    # The writer sees original_prompt only for analysis or revision. An old,
+    # hidden script or audio timing alone cannot describe unseen footage.
+    script = bool((v.get("original_prompt") or "").strip())
+    if task["operation"] == "reconstruct" and not (assets or described):
+        raise ValueError("拆片写词没有读到画面。请用抽帧，或在「参考素材说明」中写明可见内容。")
+    if task["operation"] == "analyze" and not (assets or report["sound"]["measured"] or script or described):
+        raise ValueError("分析需要可读取的画面、实测节拍、原稿或说明，不能仅凭未读取绑定推断内容。")
     if original:
         report["warnings"].append("writer_receives_original_video_with_possible_audio")
     if use_visual and assets:
         report["warnings"].append("writer_evidence_not_proof_of_understanding")
-    if not use_visual and images:
+    if not use_visual and (images or "reference_video" in loaded):
         report["warnings"].append("no_visual_inspection")
     return assets

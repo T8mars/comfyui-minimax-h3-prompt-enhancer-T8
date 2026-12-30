@@ -5,6 +5,12 @@ Semantic Versioning and match the versions published to the Comfy Registry.
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-30
+
+- **Local GGUF migration for GitHub installations:** the node now runs only through the in-process `llama-cpp-python` binding. It no longer discovers or launches `llama-server`. If you relied on that server alone, install a compatible wheel in ComfyUI's Python environment, then fully restart ComfyUI. Cloud writers do not require this wheel.
+- Add support for the optional, separately licensed Kling 4.5 director pack v1.89.0 (X02–X852). Upgrade a verified v1.56.0 installation with backup and rollback. Private material is not distributed; only local GGUF can read verified chapters.
+- Improve Kling shot ordering, timing across cutaways, reactions, repeated impacts, transformation effects, reference roles and scoped edits. Show the actual chapter source and version in Inspect. Preserve node IDs, port order and saved widget values in Classic and Vue.
+
 ## [1.48.0] - 2026-12-28
 
 - Add the independent **Kling 4.5 Prompt Enhancer (T8)** with local GGUF and cloud writers, offline storyboard formatting, and five outputs for the prompt, settings, media bindings, segments and diagnostics. The node does not submit video jobs.

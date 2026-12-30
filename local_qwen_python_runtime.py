@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import atexit
 import gc
-import importlib.util
 import inspect
 import re
 import sys
@@ -177,20 +176,29 @@ def list_mmproj_models() -> list[str]:
     return values
 
 
-def load_python_runtime_spec() -> PythonRuntimeSpec:
-    if importlib.util.find_spec("llama_cpp") is None:
-        raise LocalQwenRuntimeError(
-            "llama-cpp-python is not installed in the active ComfyUI Python environment. "
-            f"Optional prebuilt wheels: {LLAMA_CPP_PYTHON_WHEELS_URL}."
-        )
+def _python_binding():
+    # Import lazily: cloud nodes and saved workflows work without a wheel.
     try:
         import llama_cpp
-    except (ImportError, OSError) as error:
+        if not callable(getattr(llama_cpp, "Llama", None)):
+            raise ImportError("llama_cpp does not expose a callable Llama")
+    except (ImportError, OSError, RuntimeError) as error:
+        detail = (
+            "llama-cpp-python is not installed"
+            if isinstance(error, ModuleNotFoundError) and error.name == "llama_cpp"
+            else "llama-cpp-python could not load its Python binding or native library"
+        )
         raise LocalQwenRuntimeError(
-            "llama-cpp-python was found but could not load its native library. "
-            f"{type(error).__name__}: {error}"
+            f"{detail} in the active ComfyUI Python environment. "
+            f"{type(error).__name__}: {error}. Install a matching wheel for "
+            f"Python {sys.version_info.major}.{sys.version_info.minor}, OS and CPU/CUDA, "
+            f"then fully restart ComfyUI: {LLAMA_CPP_PYTHON_WHEELS_URL}"
         ) from error
-    return PythonRuntimeSpec(version=str(getattr(llama_cpp, "__version__", "unknown")))
+    return llama_cpp
+
+
+def load_python_runtime_spec() -> PythonRuntimeSpec:
+    return PythonRuntimeSpec(version=str(getattr(_python_binding(), "__version__", "unknown")))
 
 
 def available_runtime_specs() -> tuple[list[PythonRuntimeSpec], list[str]]:
@@ -205,6 +213,8 @@ def select_runtime_spec() -> PythonRuntimeSpec:
     if specs:
         return specs[0]
     details = " ".join(warnings)
+    if LLAMA_CPP_PYTHON_WHEELS_URL in details:
+        raise LocalQwenRuntimeError(details)
     raise LocalQwenRuntimeError(
         "No usable in-process local llama.cpp runtime was found. Install llama-cpp-python in the "
         "active ComfyUI Python environment and fully restart ComfyUI. "
@@ -231,7 +241,7 @@ def runtime_status(*, refresh: bool = False) -> dict[str, Any]:
         **catalog,
         "legacy_model_directory": str(qwen_model_directory()),
         "llama_cpp_python_wheels_url": LLAMA_CPP_PYTHON_WHEELS_URL,
-        "runtime_distribution": "registry_in_process",
+        "runtime_distribution": "in_process",
     }
     if specs:
         result.update(
@@ -327,8 +337,11 @@ class LlamaPythonRuntime:
     def _handler_class(self, architecture: str) -> tuple[type[Any], dict[str, Any]]:
         try:
             from llama_cpp import llama_chat_format
-        except (ImportError, OSError) as error:
-            raise LocalQwenRuntimeError("llama-cpp-python chat handlers could not be loaded.") from error
+        except (ImportError, OSError, RuntimeError) as error:
+            raise LocalQwenRuntimeError(
+                f"llama-cpp-python chat handlers could not be loaded: {error}. "
+                f"Check your wheel: {LLAMA_CPP_PYTHON_WHEELS_URL}"
+            ) from error
         normalized = architecture.casefold().replace("-", "").replace("_", "")
         candidates: list[tuple[str, dict[str, Any]]] = []
         if normalized == "qwen35":
@@ -348,21 +361,17 @@ class LlamaPythonRuntime:
                 return handler, options
         raise LocalQwenRuntimeError(
             "The installed llama-cpp-python build has no compatible multimodal chat handler. "
-            "Install a newer matching wheel."
+            f"Install a newer matching wheel: {LLAMA_CPP_PYTHON_WHEELS_URL}"
         )
 
     def start(self, timeout: float = 240.0) -> None:
         del timeout
-        try:
-            from llama_cpp import Llama
-        except (ImportError, OSError) as error:
-            raise LocalQwenRuntimeError(
-                "llama-cpp-python could not be imported from the active ComfyUI Python environment."
-            ) from error
+        binding = _python_binding()
+        Llama = binding.Llama
         model_info = model_info_for_path(self.model)
         self._qwen4 = is_qwen4(model_info)
         if self._qwen4:
-            from llama_cpp import __version__
+            __version__ = str(getattr(binding, "__version__", "unknown"))
             try:
                 validate_python_runtime(Llama, __version__, model_info)
             except (TypeError, ValueError) as error:

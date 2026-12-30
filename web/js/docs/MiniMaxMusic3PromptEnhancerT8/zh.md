@@ -9,7 +9,7 @@
 
 “官方完整”模式按官方渐进披露流程选择最多两个流派索引和三个职责不同的模板。歌词创作/润色是 T8 非官方能力，不冒充官方 Skill。
 
-本地模式可使用 `ComfyUI/models/LLM` 及任意子目录中的 llama.cpp 兼容文字 GGUF；Music 3 不加载 mmproj。节点会优先使用固定 llama-server，也可复用当前 ComfyUI Python 已安装的 llama-cpp-python。
+本地模式可使用 `ComfyUI/models/LLM` 及任意子目录中的 llama.cpp 兼容文字 GGUF；Music 3 不加载 mmproj。只使用 ComfyUI 当前 Python 中的 `llama-cpp-python` 进程内推理。未安装时，点击“获取 llama-cpp-python 预编译 Wheel”，选匹配的构建，手动安装后完整重启 ComfyUI。
 
 “恢复上次云端结果（不重新生成）”会一次恢复同一成功运行的四个完整输出，只读当前进程内存，不会重新发起任何歌词或 Caption 请求。
 

@@ -42,8 +42,8 @@ function selectedModelSummary(node, payload) {
         ? `${model.architecture || "未知架构"}${model.context_length ? ` / 上下文 ${model.context_length}` : ""}`
         : "元数据不可读，将在加载时由 llama.cpp 最终判定";
     const vision = model.vision_capable
-        ? `视觉：可用，匹配 ${model.recommended_projector}`
-        : "视觉：未找到匹配 mmproj（文字仍可使用）";
+        ? `视觉文件：匹配 ${model.recommended_projector}`
+        : "视觉文件：未找到匹配 mmproj";
     const verification = {
         project_tested_pinned_size_match: "项目实测型号（文件大小与固定版本一致）",
         runtime_supported_unverified: "已读元数据；文件发现不代表当前运行时已验证",
@@ -75,10 +75,14 @@ export async function showLocalQwenStatus(node = null) {
         : "";
     window.alert([
         textReady ? "文字能力：已就绪。" : "文字能力：未就绪（需要运行时和至少一个主模型 GGUF）。",
-        visionReady ? "视觉能力：至少一组模型/mmproj 已匹配。" : "视觉能力：未就绪；文字模型仍可用于 Music 3 或纯文字提示词。",
+        visionReady ? "视觉能力：至少一组模型/mmproj 已匹配。"
+            : textReady ? "视觉能力：未就绪；文字模型仍可用于 Music 3 或纯文字提示词。"
+                : "视觉能力：未就绪；需要可用的运行时、主模型和匹配的 mmproj。",
         `已发现：${payload.model_count || 0} 个主模型，${payload.projector_count || 0} 个视觉投影器。`,
         backends ? `可用运行时：\n  - ${backends}` : "可用运行时：无。",
-        "后端选择：Qwen4 优先使用兼容的 llama-cpp-python；其他模型通常先用可用的 llama-server（Registry 安装仅使用 Python 后端）。",
+        "本地推理：只用 ComfyUI 当前 Python 环境里的 llama-cpp-python，不启动额外服务。",
+        !backends ? "请用 ComfyUI 的 Python 安装匹配 Python、系统和 CPU/CUDA 的 Wheel，然后完整重启 ComfyUI。" : "",
+        !backends && payload.wheel_url && !warnings.includes(payload.wheel_url) ? "预编译 Wheel：" + payload.wheel_url : "",
         selectedModelSummary(node, payload),
         `主模型目录：${payload.model_directory || "未知"}`,
         `视觉投影器目录：LLM 或 ${Array.isArray(payload.projector_directories) && payload.projector_directories.join("；") || "ComfyUI/models/clip_vision"}`,

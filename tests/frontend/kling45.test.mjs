@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {MODES} from "../../web/js/h3_image_ui.mjs";
 import {
-    ID, NAMES, STATE, init, page, pictureRows, project, readMap, refresh, restore, serialize, summary, widget
+    ID, NAMES, STATE, briefHints, init, page, pictureRows, project, readMap, refresh, restore, reviewDirector, reviewMedia, reviewRows, serialize, summary, widget
 } from "../../web/js/kling45_ui.mjs";
 
 const NUMBER = new Set("shot_count duration_seconds total_chars prompt_count active_part trim_start bpm beat_offset local_context_size local_max_tokens local_video_sample_fps seed".split(" "));
@@ -29,6 +29,92 @@ function fixture() {
 const set = (n,k,v)=>{widget(n,k).value=v;refresh(n)};
 const visible = (n,k)=>!widget(n,k).hidden;
 const names = n=>n.inputs.map(p=>p.name);
+
+test("Kling: Inspect translates actionable per-shot findings without projecting raw output",()=>{
+    const f = {part:1,shot:4,check:["camera_motion_review","unrequested_voiceover","foreign text"]};
+    const lines = reviewRows(Array(10).fill(f));
+    assert.equal(lines.length,9);
+    assert.match(lines[0],/镜头 4.*固定机位.*旁白/);
+    assert.doesNotMatch(lines[0],/foreign/);
+    assert.match(lines.at(-1),/2 处/);
+    assert.deepEqual(reviewRows(null),[]);
+});
+
+test("Kling: preflight respects the effective timeline, including explicit mm:ss cuts and stale fields",()=>{
+    const n=fixture();
+    set(n,"prompt","0–3秒：猫蹲下。\n3–8秒：猫起身。");
+    set(n,"cut_times","0,00:02.5,00:04,8");
+    assert.equal(summary(n).shots_per_prompt,3);
+    assert(summary(n).warnings.some(w=>w.includes("时间码")));
+    assert(visible(n,"cut_times"));
+    set(n,"shot_count",3);
+    for(const cuts of ["00:00,00:06,00:05","0,8,8","0,1,9","0,0:65","2s", "abc",";"]) {
+        set(n,"cut_times",cuts);
+        assert(summary(n).warnings.some(w=>w.includes("切点无效")),cuts);
+    }
+    set(n,"cut_times","2秒，5s");
+    assert(!summary(n).warnings.some(w=>w.includes("切点无效")));
+    set(n,"task_type","revise");
+    assert(summary(n).warnings.some(w=>w.includes("清空切点")));
+    set(n,"api_mode","T8 Offline");
+    assert(summary(n).warnings.some(w=>w.includes("仅排版")));
+    set(n,"cut_times","");
+    assert(!visible(n,"cut_times"));
+    assert.equal(widget(n,"shot_count").value,3);
+});
+
+test("Kling: distinguish predicted video/audio inputs from actual sample coverage and silent audio",()=>{
+    const n=fixture();
+    assert.deepEqual(summary(n).media_inputs,[]);
+    n.inputs.push({name:"reference_video",link:23},{name:"reference_audio",link:24});
+    set(n,"local_video_sample_fps",2);
+    set(n,"measure_audio",true);
+    const view=()=>summary(n).media_inputs.join("\n");
+    assert.match(view(),/参考视频.*抽帧.*2 fps/);
+    assert.match(view(),/参考音频.*本地.*不发送原音频/);
+    set(n,"media_policy","description_only");
+    assert.match(view(),/视频.*不读画面/);
+    set(n,"media_policy","original_video");
+    assert.match(view(),/原片.*可能含声/);
+    n.inputs.push({name:"media_policy",link:25});
+    assert.match(view(),/视频.*运行时确定/);
+    assert.doesNotMatch(view(),/可能含声|2 fps/);
+    n.inputs.find(x=>x.name==="reference_video").link=null;
+    set(n,"task_type","analyze");
+    set(n,"measure_audio",false);
+    assert.match(view(),/测量已关闭/);
+    assert(summary(n).warnings.some(x=>x.includes("音频测量")));
+    assert.doesNotMatch(view(),/参考视频/);
+    const data={video_samples:{samples:[0,0.5,1,1.5,2,2.5],duration:3,largest_gap:.5,possible_cut_intervals:[[.5,1],[1.5,2]]},
+        sound:{measured:{onset_count:0},bpm:0},media_evidence:{reference_audio:"local_energy_only"}};
+    const result=reviewMedia(data).join("\n");
+    assert.match(result,/抽帧 6 帧.*最大间隔 0.5 秒.*2 个候选区间/);
+    assert.match(result,/音频.*0.*未估出/);
+    assert.doesNotMatch(result,/0 BPM/);
+    assert.deepEqual(reviewMedia(null),[]);
+    assert.deepEqual(reviewMedia({video_samples:{samples:"private"},sound:{measured:true}}),[]);
+    assert.deepEqual(reviewMedia({media_evidence:{reference_video:"original_video_with_possible_audio"}}),
+        ["视频：原片已提供给写词渠道，可能含声。"]);
+});
+test("Kling: switching a connected video to original never breaks Inspect or loses consent controls",()=>{
+    for(const writer of [...MODES,"T8 Offline"]) {
+        const n=fixture();
+        n.inputs.push({name:"reference_video",link:23});
+        set(n,"task_type","reconstruct");
+        set(n,"api_mode",writer);
+        for(const mode of ["original_video","description_only","visual","original_video"]) {
+            set(n,"media_policy",mode);
+            const plan=summary(n);
+            const unsupported=[MODES[2],MODES[3],MODES[4]].includes(writer);
+            assert.equal(plan.warnings.some(x=>x.includes("不接收原片")),mode==="original_video" && unsupported);
+            assert.equal(visible(n,"allow_cloud_media"),![MODES[3],"T8 Offline"].includes(writer) && mode!=="description_only");
+            if (mode==="description_only" && writer!=="T8 Offline")
+                assert(visible(n,"reference_context"));
+            assert.equal(n.inputs.find(x=>x.name==="reference_video").link,23);
+            assert.equal(widget(n,"allow_cloud_media").value,false);
+        }
+    }
+});
 
 test("Kling: wiring panel maps sparse socket roles without serializing or reading images",()=>{
     const n=fixture();
@@ -122,6 +208,13 @@ test("Kling: repeated configure, converted inputs, missing linked widgets and tr
         const mapped=readMap(n,data);
         for (const key of NAMES.filter(k=>!omissions.includes(k))) assert.equal(mapped[key],saved.widgets_values_named[key],key);
     }
+    for(const controls of [["button"],["adv","section"],["adv","run","inspect","section"]]){
+        const values=saved.widgets_values.slice();
+        values.splice(NAMES.indexOf("image_roles"),0,...controls);
+        values.push("copy","restore","parts");
+        const actual=readMap(first,{widgets_values:values});
+        assert.deepEqual(actual,saved.widgets_values_named);
+    }
     const next=fixture();
     next.widgets.reverse();
     const raw={...saved,widgets_values:["bad"]};
@@ -197,4 +290,125 @@ test("Kling: prompts, shots, linked duration, media consent and optional pages a
     page(n,1);assert(visible(n,"system_prompt"));
     page(n,1,false);assert(!visible(n,"system_prompt"));
     set(n,"director_profile","mv");assert(visible(n,"bpm"));
+});
+
+test("Kling: preview interprets only unquoted, affirmative brief controls",()=>{
+    for (const [input,seconds,shots,mv] of [
+        ["女人跳KPOP，45秒视频，60个镜头。",45,60,true],
+        ["三十秒，八镜，舞者跳K-pop。",30,8,true],
+        ["K-pop dance, 45 seconds, 60 shots",45,60,true],
+        ["时长（秒）：45，镜头数量：六十，女舞者独舞。",45,60,false],
+        ["Duration (s): 12, SHOTS: 4, zoom out.",12,4,false],
+        ["12秒，镜头数：4–8，按内容调整。",12,0,false],
+        ["她说“总秒数：30，镜头数：8”。不要二十秒。",0,0,false],
+        ["她说“45秒、60镜、KPOP”。片长12秒，不要一镜到底，四个镜头。",12,4,false],
+        ["A 12-second 4-shot film. Not a music video.",12,4,false],
+        ["6个镜头，每个镜头一镜到底，片长24秒。",24,6,false],
+        ["1. [00:00–00:03] Cold.\n2. [00:03-00:09] Dawn.",9,2,false],
+        ["0-6秒：小猫碰窗户。",6,1,false],
+        ["切到她的侧脸两秒，切回玻璃柱。",0,0,false],
+        ["8秒，三镜，切到他皱眉1.5秒，再切回刻度。",8,3,false],
+        ["Cut to her face for 2 seconds, then cut back to the clock.",0,0,false],
+        ["保持2秒后离开。不要卡点，不拍MV。",0,0,false]
+    ]) {
+        const h=briefHints(input);
+        assert.deepEqual([h.seconds,h.shots,h.mv],[seconds,shots,mv],input);
+    }
+    assert.deepEqual(briefHints(null),{});
+    assert.deepEqual(briefHints("她说“30秒，12镜头"),{});
+});
+
+test("Kling: automatic controls follow the typed brief, never overwrite the workflow",()=>{
+    const n=fixture();
+    set(n,"api_mode",MODES[2]);
+    const review=n.widgets.find(w=>w.k45status);
+    assert(!visible(n,"allow_multiple_calls"));
+    set(n,"prompt","女人跳KPOP，45秒视频，60个镜头");
+    assert(visible(n,"allow_multiple_calls") && visible(n,"bpm"));
+    assert.match(review.label,/45 s.*60 镜.*MV/);
+    assert(summary(n).warnings.some(x=>x.includes("24")));
+    assert.equal(widget(n,"duration_seconds").value,0);
+    assert.equal(widget(n,"shot_count").value,0);
+    set(n,"duration_seconds",18);set(n,"shot_count",6);
+    assert.equal(summary(n).seconds,18);
+    assert.match(review.label,/18 s.*6 镜/);
+    assert(!visible(n,"allow_multiple_calls"));
+    n.setSize([578,810]);
+    set(n,"prompt","舞者编舞，继续向前。");
+    assert.deepEqual(n.size,[578,810],"typing must not reset the node's height");
+    set(n,"api_mode",MODES[3]);
+    set(n,"local_model","未找到本地模型 / No GGUF found");
+    assert(summary(n).warnings.some(x=>x.includes("LLM")));
+    set(n,"local_model","new.gguf");
+    assert.equal(summary(n).model,"new.gguf");
+    assert(!summary(n).warnings.some(x=>x.includes("LLM")));
+    assert(!names(n).includes("api_key"));
+    const seen=n.size[1];
+    for(let i=0;i<3;i++){
+        page(n,0);assert(names(n).includes("color_style_config")&&!names(n).includes("api_key"));
+        page(n,3);assert(!names(n).includes("color_style_config"));
+        page(n,5);assert(visible(n,"cut_times"));
+        page(n,5,false);
+    }
+    assert.equal(n.size[1],seen);
+});
+
+test("Kling: linked preview reads only a T8 literal, reacts to upstream edits and never exports it",()=>{
+    const n=fixture();
+    set(n,"prompt","old local prompt 44s 33 shots.");
+    const src={id:12,type:"T8PromptText",inputs:[],widgets:[{name:"text",value:"secret-sentinel 15秒，6镜"}]};
+    n.graph._nodes.push(src);
+    n.graph.links[8]={origin_id:12,origin_slot:0};
+    n.inputs.push({name:"prompt",link:8});
+    refresh(n);
+    let s=summary(n);
+    assert.deepEqual([s.seconds,s.shots_per_prompt],[15,6]);
+    assert.doesNotMatch(JSON.stringify(s),/sentinel/);
+    src.widgets[0].value="女人跳KPOP，45秒视频，60个镜头";
+    refresh(n);
+    assert.match(n.widgets.find(w=>w.k45status).label,/45 s.*60 镜.*MV/);
+    assert(visible(n,"bpm"));
+    src.type="ThirdPartyWriter";
+    set(n,"api_mode",MODES[2]);
+    s=summary(n);
+    assert.equal(s.seconds,"auto");assert(s.linked_brief_unknown);
+    assert(visible(n,"allow_multiple_calls"));
+    assert(!visible(n,"bpm"));
+    src.type="T8PromptText";
+    src.inputs.push({name:"text",link:13});
+    assert(summary(n).linked_brief_unknown);
+    const snapshot={};serialize(n,snapshot);
+    assert.equal(snapshot.widgets_values.length,NAMES.length);
+    assert.doesNotMatch(JSON.stringify(snapshot),/KPOP|60个镜头/);
+});
+
+test("Kling: preflight flags wrong material mode, unknown direct links and stale edit fields",()=>{
+    const n=fixture();
+    set(n,"task_type","first_last");
+    assert(summary(n).warnings.some(x=>x.includes("接线不符")));
+    n.inputs.find(p=>p.name==="first_frame").link=7;
+    n.inputs.find(p=>p.name==="last_frame").link=9;
+    refresh(n);
+    assert(!summary(n).warnings.some(x=>x.includes("接线不符")));
+    set(n,"task_type","revise");
+    set(n,"original_prompt","0-4秒：猫卧下。\n4-7秒：猫起身。");
+    set(n,"edit_excerpt","猫起身。");set(n,"edit_range","4-7");
+    assert.equal(summary(n).seconds,7);
+    assert.equal(summary(n).shots_per_prompt,2);
+    assert(summary(n).warnings.some(x=>x.includes("只能填一种")));
+    set(n,"edit_range","");
+    assert(!summary(n).warnings.some(x=>x.includes("只能填一种")));
+});
+
+test("Kling shows the verified chapter in Inspect without inventing an installed version", () => {
+    const director = {source:"verified_chapter", pack_version:"1.89.0", used:["X844"], mv:"verified_0.4.0"};
+    assert.deepEqual(reviewDirector({director,generation_calls:0}),[]);
+    assert.match(reviewDirector({director,generation_calls:1})[0],/已校验本地章节.*v1\.89\.0.*X844.*MV Skill 0\.4\.0/);
+    const legacy = {generation_calls:1,director:{...director,pack_version:"1.56.0",notes:["legacy_pack_upgrade_available"]}};
+    assert.match(reviewDirector(legacy).join(" "),/1\.56\.0.*旧版/);
+    const fallback = {generation_calls:1,director:{requested:["X803"],used:[],selection:"ambiguous_event",
+        notes:["private_pack_local_only_builtin_selected","sensitive_data","constructor"]}};
+    const text = reviewDirector(fallback).join(" ");
+    assert.match(text,/内置规则.*冲突.*本地 GGUF/);
+    assert.doesNotMatch(text,/X803|本地包 v|sensitive_data|constructor/);
 });

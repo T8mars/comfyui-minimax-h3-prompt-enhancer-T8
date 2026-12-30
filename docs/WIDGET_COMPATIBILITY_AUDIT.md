@@ -36,6 +36,13 @@ partial execution targets and history, the clipboard, and a no-model
 recovery before disconnecting. The standalone native examples can be
 checked with `python tools/kling45_canvas.py --check`.
 
+For Kling, also compare all 56 saved fields against the actual prompt. Toggle
+all six sections twice, return to the initial height and check wired director
+inputs. Test both typed and linked duration/count, explicit overrides and an
+unknown upstream. Verify the preview is distinct from the last result. Double
+click Enhance while the first submission is pending (only one queue entry),
+then switch between cached parts without running the writer again.
+
 ## Required gate for each new or changed node
 
 ### 2026-12-05: Qwen Image edit follows the selected input mode

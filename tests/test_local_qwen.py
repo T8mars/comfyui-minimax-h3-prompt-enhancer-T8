@@ -33,7 +33,10 @@ seedance20 = sys.modules[f"{SPEC.name}.seedance20"]
 music3 = sys.modules[f"{SPEC.name}.music3"]
 media = sys.modules[f"{SPEC.name}.local_qwen_media"]
 provider = sys.modules[f"{SPEC.name}.local_qwen_provider"]
-runtime = sys.modules[f"{SPEC.name}.local_qwen_runtime"]
+active_runtime = sys.modules[f"{SPEC.name}.local_qwen_runtime"]
+# Exercise historical server contracts via a direct test-only import. The
+# production selector must not import, discover or start this implementation.
+runtime = importlib.import_module(f"{SPEC.name}.local_qwen_standalone_runtime")
 python_runtime = importlib.import_module(f"{SPEC.name}.local_qwen_python_runtime")
 catalog = sys.modules[f"{SPEC.name}.local_gguf_catalog"]
 shared_config = sys.modules[f"{SPEC.name}.provider_config"]
@@ -112,6 +115,65 @@ class FakeLocalProvider:
 
 
 class LocalQwenUnitTests(unittest.TestCase):
+    def test_entrypoint_only_uses_current_python_even_with_a_server_on_path(self):
+        self.assertIs(active_runtime, python_runtime)
+        self.assertIs(provider.LOCAL_QWEN_MANAGER, python_runtime.LOCAL_QWEN_MANAGER)
+        selected = active_runtime.PythonRuntimeSpec(version="test-wheel")
+        with (
+            patch("shutil.which", side_effect=AssertionError("must not look for llama-server")),
+            patch("subprocess.Popen", side_effect=AssertionError("must not spawn processes")),
+            patch.object(python_runtime, "load_python_runtime_spec", return_value=selected),
+        ):
+            self.assertEqual(active_runtime.available_runtime_specs(), ([selected], []))
+            self.assertIs(active_runtime.select_runtime_spec(), selected)
+
+    def test_missing_wheel_is_actionable_not_an_external_process_fallback(self):
+        with (
+            patch("subprocess.Popen", side_effect=AssertionError("must not spawn processes")),
+            patch.object(python_runtime, "load_python_runtime_spec",
+                         side_effect=python_runtime.LocalQwenRuntimeError("wheel missing")),
+            self.assertRaisesRegex(python_runtime.LocalQwenRuntimeError, "github.com/.+releases"),
+        ):
+            active_runtime.select_runtime_spec()
+
+    def test_unusable_wheel_reports_a_fix_without_selecting_a_process(self):
+        for broken in (None, SimpleNamespace(Llama=None)):
+            with (
+                self.subTest(broken=broken),
+                patch.dict(sys.modules, {"llama_cpp": broken}),
+                patch("shutil.which", side_effect=AssertionError("unexpected lookup")),
+                patch("subprocess.Popen", side_effect=AssertionError("unexpected process")),
+                patch("sys.stderr", new_callable=io.StringIO) as err,
+            ):
+                status = active_runtime.runtime_status()
+                self.assertFalse(status["runtime_installed"])
+                self.assertFalse(status["text_ready"])
+                self.assertFalse(status["vision_ready"])
+                self.assertIn(active_runtime.LLAMA_CPP_PYTHON_WHEELS_URL, status["runtime_warnings"][0])
+                self.assertEqual(installer.main(["--runtime", "--offline"]), 1)
+                self.assertIn(active_runtime.LLAMA_CPP_PYTHON_WHEELS_URL, err.getvalue())
+
+    def test_native_loader_runtime_error_is_actionable(self):
+        class BrokenBinding:
+            @property
+            def Llama(self):
+                raise RuntimeError("could not load native library")
+
+        with patch.dict(sys.modules, {"llama_cpp": BrokenBinding()}):
+            specs, warnings = active_runtime.available_runtime_specs()
+            self.assertEqual(specs, [])
+            self.assertIn("could not load native library", warnings[0])
+            self.assertIn(active_runtime.LLAMA_CPP_PYTHON_WHEELS_URL, warnings[0])
+
+    def test_runtime_installer_dry_check_never_downloads_or_launches_a_server(self):
+        with (
+            patch("subprocess.Popen", side_effect=AssertionError("must not spawn processes")),
+            patch("urllib.request.urlopen", side_effect=AssertionError("must not download")),
+            patch.dict(sys.modules, {"llama_cpp": SimpleNamespace(Llama=type, __version__="test")}),
+        ):
+            self.assertEqual(installer.main(["--runtime", "--dry-run"]), 0)
+            self.assertEqual(installer.main(["--runtime", "--offline"]), 0)
+
     def setUp(self):
         FakeLocalProvider.instances.clear()
         music3.clear_music3_stage_cache()
@@ -1251,11 +1313,11 @@ class LocalQwenUnitTests(unittest.TestCase):
             def cancel(self):
                 self.cancelled = True
 
-        manager = runtime.LocalQwenManager()
+        manager = active_runtime.LocalQwenManager()
         server = FakeServer()
-        manager._server = server
-        with patch.object(runtime.threading, "Timer", FakeTimer):
-            manager.finish(runtime.LOCAL_IDLE_TTL)
+        manager._runtime = server
+        with patch.object(active_runtime.threading, "Timer", FakeTimer):
+            manager.finish(active_runtime.LOCAL_IDLE_TTL)
             manager._run_lock.acquire()
             try:
                 FakeTimer.instance.callback()
@@ -1263,6 +1325,7 @@ class LocalQwenUnitTests(unittest.TestCase):
                 manager._run_lock.release()
         self.assertFalse(server.stopped)
         manager.release()
+        self.assertTrue(server.stopped)
 
     def test_installer_repairs_complete_partial_and_classifies_bad_files(self):
         good = b"verified-model-bytes"
@@ -1330,59 +1393,54 @@ class LocalQwenUnitTests(unittest.TestCase):
     def test_runtime_status_accepts_uncensored_model_as_text_and_vision_ready(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
-            alternate = root / runtime.UNCENSORED_MODEL_FILENAME
-            projector = root / runtime.DEFAULT_MMPROJ_FILENAME
+            alternate = root / active_runtime.UNCENSORED_MODEL_FILENAME
+            projector = root / active_runtime.DEFAULT_MMPROJ_FILENAME
             alternate.write_bytes(b"model")
             projector.write_bytes(b"projector")
             known = {
-                runtime.DEFAULT_MODEL_FILENAME: (999, "unused"),
-                runtime.UNCENSORED_MODEL_FILENAME: (len(b"model"), "unused"),
+                active_runtime.DEFAULT_MODEL_FILENAME: (999, "unused"),
+                active_runtime.UNCENSORED_MODEL_FILENAME: (len(b"model"), "unused"),
             }
-            fake_spec = runtime.RuntimeSpec(
-                executable=PROJECT_ROOT / "fake-llama-server",
-                library_dirs=(),
-                backend="test",
-            )
+            fake_spec = active_runtime.PythonRuntimeSpec(version="test-wheel")
             with (
-                patch.object(runtime, "qwen_model_directory", return_value=root),
-                patch.object(runtime, "KNOWN_MODEL_FILES", known),
-                patch.object(runtime, "DEFAULT_MMPROJ_SIZE", len(b"projector")),
-                patch.object(runtime, "available_runtime_specs", return_value=([fake_spec], [])),
+                patch.object(active_runtime, "qwen_model_directory", return_value=root),
+                patch.object(active_runtime, "KNOWN_MODEL_FILES", known),
+                patch.object(active_runtime, "DEFAULT_MMPROJ_SIZE", len(b"projector")),
+                patch.object(active_runtime, "available_runtime_specs", return_value=([fake_spec], [])),
             ):
-                status = runtime.runtime_status()
+                status = active_runtime.runtime_status()
         self.assertFalse(status["model_installed"])
         self.assertTrue(status["uncensored_model_installed"])
         self.assertTrue(status["text_ready"])
         self.assertTrue(status["vision_ready"])
+        self.assertEqual(status["runtime_distribution"], "in_process")
+        self.assertEqual(status["backend"], "llama-cpp-python")
+        self.assertEqual(status["runtime_backends"][0]["version"], "test-wheel")
         self.assertEqual(
             status["available_verified_models"],
-            [runtime.UNCENSORED_MODEL_FILENAME],
+            [active_runtime.UNCENSORED_MODEL_FILENAME],
         )
 
     def test_runtime_status_recognizes_pinned_heretic_9b_model(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
-            compact = root / runtime.HERETIC_9B_MODEL_FILENAME
+            compact = root / active_runtime.HERETIC_9B_MODEL_FILENAME
             compact.write_bytes(b"compact")
             known = {
-                runtime.DEFAULT_MODEL_FILENAME: (999, "unused"),
-                runtime.UNCENSORED_MODEL_FILENAME: (998, "unused"),
-                runtime.HERETIC_9B_MODEL_FILENAME: (len(b"compact"), "unused"),
+                active_runtime.DEFAULT_MODEL_FILENAME: (999, "unused"),
+                active_runtime.UNCENSORED_MODEL_FILENAME: (998, "unused"),
+                active_runtime.HERETIC_9B_MODEL_FILENAME: (len(b"compact"), "unused"),
             }
-            fake_spec = runtime.RuntimeSpec(
-                executable=PROJECT_ROOT / "fake-llama-server",
-                library_dirs=(),
-                backend="test",
-            )
+            fake_spec = active_runtime.PythonRuntimeSpec(version="test-wheel")
             with (
-                patch.object(runtime, "qwen_model_directory", return_value=root),
-                patch.object(runtime, "KNOWN_MODEL_FILES", known),
-                patch.object(runtime, "available_runtime_specs", return_value=([fake_spec], [])),
+                patch.object(active_runtime, "qwen_model_directory", return_value=root),
+                patch.object(active_runtime, "KNOWN_MODEL_FILES", known),
+                patch.object(active_runtime, "available_runtime_specs", return_value=([fake_spec], [])),
             ):
-                status = runtime.runtime_status()
+                status = active_runtime.runtime_status()
         self.assertTrue(status["heretic_9b_model_installed"])
         self.assertTrue(status["text_ready"])
-        self.assertEqual(status["available_verified_models"], [runtime.HERETIC_9B_MODEL_FILENAME])
+        self.assertEqual(status["available_verified_models"], [active_runtime.HERETIC_9B_MODEL_FILENAME])
 
     def test_heretic_9b_live_compatibility_evidence_is_redacted_and_passing(self):
         path = PROJECT_ROOT / "tests" / "fixtures" / "local_qwen_heretic_9b_compatibility_2026-08-25.json"

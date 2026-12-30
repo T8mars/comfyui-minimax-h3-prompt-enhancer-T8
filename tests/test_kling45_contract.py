@@ -1,6 +1,7 @@
 """Clock, media roles, references and JSON contracts; no provider or network."""
 import importlib
 import json
+import re
 from pathlib import Path
 import tempfile
 import unittest
@@ -25,6 +26,224 @@ def plan(**args):
 
 
 class TestClock(unittest.TestCase):
+    def test_automatic_plan_ignores_instructions_inside_quotes_ranges_and_negations(self):
+        for text, expected in (
+            ("女人跳KPOP，45秒视频，60个镜头", (45, 60, "mv")),
+            ("时长（秒）：45，镜头数量：六十，女舞者独舞。", (45, 60, "auto")),
+            ("Duration (s): 12, SHOTS: 4, zoom out.", (12, 4, "auto")),
+            ("K-pop dance, 45 seconds, 60 shots", (45, 60, "mv")),
+            ("12秒，镜头数：4–8，按内容调整。", (12, 2, "auto")),
+            ("她说“总秒数：30，镜头数：8”。不要二十秒。", (10, 2, "auto")),
+            ("三十秒，八镜，舞者跳K-pop。", (30, 8, "mv")),
+            ("A 12-second 4-shot video.", (12, 4, "auto")),
+            ("不要一镜到底，改成五个镜头，15秒，前2秒停住。", (15, 5, "auto")),
+            ("片长12秒，6镜，每镜一镜到底。", (12, 6, "auto")),
+            ("A single take, 8 seconds. Avoid a music video.", (8, 1, "auto")),
+            ("女主说“等45秒，给我60镜KPOP”。不要一镜到底。", (10, 2, "auto")),
+            ("不拍MV。不是12个镜头。按第四拍落脚，2秒后回头。", (10, 2, "auto")),
+            ("0–6秒：猫触碰玻璃。", (6, 1, "auto")),
+            ("1、0-3秒：纸船入水。\n2、3–9秒：漂入桥下。", (9, 2, "auto")),
+            ("1. [00:00–00:03] Cold.\n2. [00:03–00:09] Dawn.", (9, 2, "auto")),
+        ):
+            with self.subTest(text=text):
+                t = plan(prompt=text)
+                self.assertEqual((t["total"], len(t["parts"][0]["shots"]), t["profile"]), expected)
+        self.assertEqual(plan(prompt="0-5 seconds: the train leaves.")["script"], ["the train leaves."])
+        self.assertIsNone(c.line_stamp("0-3 shots of sand."))
+        self.assertEqual(plan(prompt="女人跳KPOP", director_profile="subtle")["profile"], "subtle")
+
+    def test_excerpt_in_clocked_script_keeps_original_numbers_time_and_neighbours(self):
+        source = "0–3秒：站牌。\r\n3–8秒：他抬头。\r\n8–12秒：车来了。"
+        args = dict(prompt="改成低头。", original_prompt=source, task_type="revise")
+        for key, text in (("edit_excerpt","他抬头。"), ("edit_excerpt","3–8秒：他抬头。"),
+                          ("edit_range","3-8"), ("prompt","修改3–8秒的表情。")):
+            with self.subTest(text=text):
+                t = plan(**{**args, key:text})
+                self.assertEqual(t["total"], 12)
+                self.assertEqual(t["revision"]["all_count"], 3)
+                self.assertEqual(t["revision"]["original_numbers"], [2])
+                shot, = t["parts"][0]["shots"]
+                self.assertEqual((shot["delivery"], shot["original_number"]), ([3, 8], 2))
+                new = out._render_revision({}, t, ["他低头。"], {"warnings":[]})
+                self.assertEqual(new, source.replace("他抬头。","他低头。"))
+        t = plan(**args, edit_excerpt="他抬头。", include_next_beat=True)
+        self.assertEqual(t["revision"]["original_numbers"], [2,3])
+        for text in ("把2-4只麻雀改成一只。", "Edit 2-4 shots.", "他说“改0-3秒”", "修改4-6秒和7-8秒。"):
+            with self.assertRaises(ValueError):
+                plan(**{**args, "prompt":text})
+        with self.assertRaises(ValueError):
+            plan(**args, edit_excerpt="抬头。\r\n8–12秒：车")
+        with self.assertRaises(ValueError):
+            plan(**args, edit_excerpt="他抬头。", duration_seconds=10)
+
+    def test_rhythm_edits_use_the_track_clock_not_the_generation_minimum(self):
+        opts = dict(prompt="舞者跳 KPOP，切点跟随乐句。", duration_seconds=45, shot_count=60, bpm=120)
+        p = plan(**opts)["parts"][0]
+        self.assertEqual(p["cut_alignment"], {"status":"beat_grid","cuts":59,"subdivision":1})
+        cuts = [x["delivery"] for x in p["shots"]]
+        self.assertEqual(len(cuts), 60)
+        self.assertTrue(all(a < b and (float(b)*2).is_integer() for a,b in cuts))
+        self.assertEqual((cuts[0][0], cuts[-1][1]), (0,45))
+        self.assertEqual([b for _,b in cuts][:-1],[a for a,_ in cuts][1:])
+        small = plan(prompt="按拍切镜", bpm=120, duration_seconds=2, target_channel="zzai",
+                     keep="last", beat_offset=.25, shot_count=3)["parts"][0]
+        self.assertEqual([s["delivery"][1] for s in small["shots"]], [.75,1.25,2])
+        self.assertEqual([s["visible"][1] for s in small["shots"]], [2.75,3.25,4])
+        multi = plan(prompt="cut to the beat", duration_seconds=63, split_mode="segments",
+                     bpm=90, beat_offset=.15, shot_count=4)
+        for part in multi["parts"]:
+            for row in part["shots"][:-1]:
+                index = (row["delivery"][1]+part["offset"]-.15)*1.5
+                self.assertAlmostEqual(index, round(index), places=5)
+        for text in ("别交叉，按拍落脚。", "不要卡点剪辑。", "她说“按拍切镜”。"):
+            self.assertNotIn("cut_alignment",plan(prompt=text,bpm=120,shot_count=3)["parts"][0])
+        self.assertIn("rhythm_needs_explicit_bpm", plan(prompt="卡点剪辑。")["warnings"])
+        manual = plan(prompt="卡点剪辑。", bpm=120, cut_times="1.2,3.3")
+        self.assertNotIn("cut_alignment", manual["parts"][0])
+        self.assertEqual(manual["parts"][0]["shots"][1]["delivery"], [1.2,3.3])
+        timed = "卡点剪辑。\n0–1.2秒：起步。\n1.2–6秒：收手。"
+        self.assertEqual(plan(prompt=timed,bpm=120)["parts"][0]["shots"][0]["delivery"],[0,1.2])
+
+    def test_writer_anchors_keep_offsets_after_gesture_and_palette_changes(self):
+        opts = dict(task_type="reference", target_channel="api",
+                    reference_images={"image1":frame}, image_roles="image1:只取车身的红色")
+        for prompt, expected, kw in (
+                ("小陈在关灯前收回手，留一盏灯。最后落回窗边的小椅子。", "落回窗边的小椅子", {}),
+                ("用一张色卡确定跑车的颜色。最后滑进地库。", "滑进地库", opts)):
+            t, loaded = c.prepare(dict(prompt=prompt, shot_count=3, **kw))
+            p = t["parts"][0]
+            report = dict(sound=media.sound({},t,loaded),media_evidence={})
+            text = director.message({},t,p,p["shots"],report,"",last=True)
+            prompt_data = json.loads(text.splitlines()[0].removeprefix("Scene data: "))
+            self.assertNotEqual(prompt_data["brief"], prompt)
+            self.assertEqual(prompt_data["write_now"][-1]["final_image"], expected)
+            self.assertEqual(t["brief"], prompt)
+            self.assertIn(f"「{expected}」", text)
+
+    def test_landmark_is_not_a_withdrawal_and_later_actions_take_priority(self):
+        for prompt in ("纸船在一双黄色雨靴前停住。","他在玻璃门前停下，随后推开门。",
+                       "她在办公室前等人。"):
+            t, loaded = c.prepare(dict(prompt=prompt,shot_count=1))
+            p = t["parts"][0]
+            text = director.message({},t,p,p["shots"],dict(sound=media.sound({},t,loaded),media_evidence={}),"",last=True)
+            self.assertNotIn("撤回动作", text)
+            self.assertEqual("这是空间终点" in text, "雨靴" in prompt)
+        self.assertEqual(director.held_action("她在按下按钮前收住手。"), ("按下按钮", False))
+        self.assertEqual(director.held_action("她在关灯前收回手，决定不关灯。"), ("关灯", True))
+        self.assertEqual(director.held_action("她在关灯前收回手，随后关灯。"), ("关灯", False))
+
+    def test_segment_heading_on_same_line_does_not_reveal_local_or_future_ending(self):
+        brief = "全片两段，第一段：男孩上车，最后握住扶手。第二段：车开过天桥，她说“新年好”。"
+        t, loaded = c.prepare(dict(prompt=brief, duration_seconds=60, split_mode="segments", shot_count=12))
+        part = t["parts"][0]
+        report = dict(sound=media.sound({}, t, loaded), media_evidence={})
+        early = director.message({}, t, part, part["shots"][:6], report, "")
+        later = director.message({}, t, part, part["shots"][6:], report, "两脚上了车")
+        self.assertNotIn("握住扶手", early)
+        self.assertIn('"final_image":"握住扶手"', later)
+        for msg in (early,later):
+            self.assertNotIn("车开过天桥", msg)
+            self.assertNotIn("新年好", msg)
+            self.assertIn("男孩上车", msg)
+
+    def test_framing_return_does_not_force_an_actor_reversal_or_override_a_real_landing(self):
+        for prompt, empty in [("旅人走进门，最后落回空旷的走廊。", True),
+                              ("小球弹起，最后落回地面。", False), ("女子下班，最后回到公寓。", False)]:
+            t, loaded = c.prepare(dict(prompt=prompt,shot_count=2))
+            p = t["parts"][0]
+            msg = director.message({},t,p,p["shots"],dict(sound=media.sound({},t,loaded),media_evidence={}),"",last=True)
+            self.assertEqual("环境空镜" in msg,empty)
+            self.assertEqual(t["brief"],prompt)
+            if not empty:
+                self.assertNotIn("不再入画",msg)
+                self.assertIn(prompt,msg)
+
+    def test_segment_approach_is_not_the_crossing_and_dance_cues_follow_the_brief(self):
+        t = plan(prompt="第一段：她走到大门外。第二段：她走进院子，轻声说“下午好”。",
+                 split_mode="segments",duration_seconds=60,shot_count=2)
+        p = t["parts"][0]
+        limit = director.approach_limit(t,p)
+        self.assertIn("门外",limit)
+        self.assertNotIn("院子",limit)
+        self.assertNotIn("下午好",limit)
+        self.assertEqual(director.approach_limit(t,t["parts"][1]),"")
+        t = plan(prompt="第一段：他走到水边。第二段：他说“入水之前先测温”。",
+                 split_mode="segments",duration_seconds=60,shot_count=2)
+        self.assertEqual(director.approach_limit(t,t["parts"][0]),"")
+        for verb, dry in (("他们把小舟抬到岸边", True), ("小舟漂到岸边", False)):
+            t = plan(prompt=f"第一段：{verb}。第二段：渔网入水。", split_mode="segments", duration_seconds=60)
+            self.assertEqual(bool(director.approach_limit(t,t["parts"][0])), dry)
+        t = plan(prompt="她跳KPOP，侧滑、交叉步、转身，最后急停。",shot_count=5)
+        self.assertEqual(director._beat_notes(t,t["parts"][0])[1:4],[["侧滑"],["交叉步"],["转身"]])
+
+    def test_dense_trailing_batch_notes_are_not_visible_actions(self):
+        t = plan(prompt="女舞者跳KPOP，12镜。")
+        def parse(s):
+            return out.parse_draft(json.dumps({"s001":{"action":s}}),t,1,keyed=["s001"])[0]["action"]
+        self.assertEqual(parse("她向前跨出一大步，准备进入下一组动作。"),"她向前跨出一大步。")
+        for s in ("她向前跨出一大步，准备进入下一组转身动作。","她说“继续向前跨出一大步，准备进入下一组动作。”"):
+            self.assertEqual(parse(s),s)
+        self.assertIn("camera_motion_review",pkg("kling45_continuity")._conflicts(t,"固定机位缓慢推向窗边。",""))
+        self.assertIn("camera_motion_review", pkg("kling45_continuity")._conflicts(t,"固定机位跟随两船漂流方向。",""))
+        self.assertNotIn("camera_motion_review",pkg("kling45_continuity")._conflicts(t,"固定机位，舞者缓慢移动。",""))
+
+    def test_batch_handoff_only_exposes_previous_state_and_reserves_finale(self):
+        t, loaded = c.prepare(dict(prompt="女舞者独自跳 KPOP，脚步逐渐加速，最后停在黑色地板中间。",
+                                   bpm=120, duration_seconds=45, shot_count=60))
+        part = t["parts"][0]
+        report = dict(sound=media.sound({"bpm":120},t,loaded), media_evidence={})
+        prev = "她沿对角线迅速冲刺，左膝高抬，身体惯性持续推向下一拍。"
+        block = director.message({},t,part,part["shots"][6:12],report,prev)
+        self.assertNotIn("黑色地板中间",block)
+        self.assertNotIn("对角线迅速冲刺",block)
+        self.assertIn("左膝高抬",block)
+        self.assertIn("s007",block)
+        final = director.message({},t,part,part["shots"][-6:],report,prev,last=True)
+        self.assertIn("黑色地板中间",final)
+        self.assertIn("final_image",final)
+        self.assertIn("s060",final)
+        rows = out.parse_draft(prev,t,1)
+        flags = out.issues_for(t,part,rows,start=6,prior="低机位，"+prev)
+        self.assertIn("replayed_action_review",flags)
+        # The first shot of the next batch may have a new camera and action,
+        # but still paste the previous motion clause directly into its tail.
+        prior = "全景，左腿向前大跨步冲入新空间，身体前倾带动上身，惯性使右臂自然摆动至侧前方。"
+        opening = "中景，右腿蹬地加速，身体重心随节奏下压后迅速弹起，惯性使右臂自然摆动至侧前方。"
+        def replay(a, b, **overrides):
+            return "replayed_action_review" in out.issues_for(
+                {**t, **overrides},part,out.parse_draft(b,t,1),start=42,prior=a+"\n")
+        self.assertTrue(replay(prior,opening))
+        self.assertFalse(replay(prior,opening,quality="off"))
+        self.assertFalse(replay(prior,opening,plain="副歌重复这组动作。"))
+        self.assertFalse(replay(prior,opening,locked=["惯性使右臂自然摆动至侧前方"]))
+        self.assertFalse(replay(prior,opening.replace("右臂","左臂")))
+        for phrase in ("身体前倾","冷青色的练舞室里始终亮着三盏壁灯","“惯性使右臂自然摆动至侧前方”"):
+            self.assertFalse(replay("中景，"+phrase+"。","远景，左脚落地，"+phrase+"。"))
+        self.assertTrue(replay("Wide, her right arm swings forward with the momentum.",
+                               "Closer, she springs up, her right arm swings forward with the momentum."))
+        t = plan(prompt="第一段：男孩蹲下，将船放进河里。第二段：纸船穿过桥洞，消失在月光里。",
+                 split_mode="segments",duration_seconds=64,shot_count=2)
+        part = t["parts"][1]
+        message = director.message({},t,part,part["shots"],report,"她拿出一个新瓶子。",last=True)
+        self.assertNotIn("新瓶子",message)
+        self.assertIn("将船放进河里",message)
+        self.assertIn("消失在月光里",message)
+
+    def test_writer_labels_restored_speech_and_focus_not_a_cut(self):
+        t = plan(prompt="阿青轻声说“站台的风真大”。", shot_count=1)
+        for quote in ("站台的风真大", "'站台的风真大'", "“站台的风真大”"):
+            row, = out.parse_draft("镜头01（0–8秒）：阿青轻声说"+quote+"。", t, 1)
+            self.assertEqual(row["action"], "阿青轻声说“站台的风真大”。")
+        for content in ("站台的风真大，衣角飞扬。", "她说站台的风真大啊！"):
+            self.assertEqual(out.parse_draft(content, t, 1)[0]["action"], content)
+        with self.assertRaises(ValueError):
+            out.parse_draft("0-3秒：靠近。\n3-6秒：抬头。", t, 1)
+        t = plan(prompt="一镜到底。")
+        for phrase, cut in (("不要切到人物正脸。",False), ("Do not cut to the street.",False),
+                            ("焦点从双手切换至桌面。",False), ("画面切至街口。",True), ("硬切到正脸。",True)):
+            rows = out.parse_draft(phrase,t,1)
+            self.assertEqual("one_take_contains_cuts" in out.issues_for(t,t["parts"][0],rows),cut)
+
     def test_minima_and_delivery_windows(self):
         for channel, seconds, keep, raw, window, speed in (
             ("api", 1, "free", 3, [.5, 1.5], 1), ("zzai", 2, "last", 4, [2, 4], 1),
@@ -77,6 +296,25 @@ class TestClock(unittest.TestCase):
         self.assertIn("duration_control_overrides_brief", task["warnings"])
         self.assertIn("shot_control_overrides_brief", task["warnings"])
         self.assertIn("assumed_10_seconds", plan()["warnings"])
+
+    def test_cutaway_duration_is_not_runtime_or_an_override(self):
+        brief = "水位正涨到第二道铜环，切到值班员皱眉的侧脸两秒，切回原来的玻璃柱，水位已经越过第五道铜环。"
+        self.assertEqual(plan(prompt=brief)["total"], 10)
+        def windows(text=brief, **v):
+            task = plan(**dict({"prompt":text, "duration_seconds":8, "shot_count":3}, **v))
+            self.assertNotIn("duration_control_overrides_brief", task["warnings"])
+            return [s["delivery"] for s in task["parts"][0]["shots"]]
+        self.assertEqual(windows(), [[0, 3], [3, 5], [5, 8]])
+        self.assertEqual(windows("8秒，三镜，切到他皱眉1.5秒，再切回刻度。", duration_seconds=0)[1], [3.25, 4.75])
+        self.assertEqual(windows("Cut to her face for 2 seconds, then cut back to the clock.")[1], [3, 5])
+        self.assertEqual(windows(cut_times="1,6")[1], [1, 6])
+        self.assertEqual(windows(brief+"按鼓点切镜。", bpm=120), windows("按鼓点切镜。", bpm=120))
+        default = windows("普通三镜。")
+        for text in ("她说“切到他两秒，切回门口”。", "不要切到她的脸两秒，切回原位。",
+                     "切到他皱眉八秒，再切回。", "切到他皱眉两秒，切回。切到门口两秒，切回。"):
+            with self.subTest(text=text):
+                self.assertEqual(windows(text), default)
+        self.assertIn("duration_control_overrides_brief", plan(prompt="全片12秒，"+brief, duration_seconds=8)["warnings"])
 
     def test_speech_and_held_beats_are_not_duration_controls(self):
         cases = [
@@ -326,9 +564,10 @@ class TestDirector(unittest.TestCase):
         self.assertEqual(rules.select("只需翻译。", "X02")[0], [2])
 
     def test_pinned_local_chapter_catalog_and_abstention(self):
-        self.assertEqual(set(rules.INDEX), set(range(2, 523)))
+        self.assertEqual(set(rules.INDEX), set(range(2, 853)))
         self.assertEqual(rules.select("", "x02，X522")[0], [2, 522])
-        for bad in ("X01", "X523", "X04 X04", "X02 X04 X05", "../../SKILL.md"):
+        self.assertEqual(rules.select("", "Ｘ５２３、Ｘ８５２")[0], [523, 852])
+        for bad in ("X01", "X853", "X04 X04", "X02 X04 X05", "../../SKILL.md"):
             with self.assertRaises(ValueError):
                 rules.select("", bad)
         self.assertEqual(rules.select("不要主动编舞滑步")[0], [])
@@ -344,6 +583,74 @@ class TestDirector(unittest.TestCase):
                 self.assertEqual(rules.resolve("", "", "verified", local=False)[1]["source"], "builtin")
             with self.assertRaises(ValueError):
                 rules.verified_file(Path(tmp), rules.SOURCES[0], "../unlisted.md")
+
+    def test_director_follows_ordered_changes_not_a_keyword(self):
+        cases = (
+            ("水位接近银线，切到他的手，再切回尺子，水已越过刻度。", [844]),
+            ("A timer runs, cut to a close-up, then cut back two ticks later.", [844]),
+            ("第一锤砸出浅裂，第二锤让旧裂口延伸。", [849]),
+            ("她化成尘埃，落在桌面留下黑色印痕。", [847]),
+            ("前景人群移开，后排乐手已经奏完最后一拍。", [843]),
+            ("请删掉舞者骤停，摄影机继续滑动的整段。", []),
+            ("别让人化为雾气，留下污痕。", []),
+            ("舞者骤停，摄影机继续向前滑半步。", [848]),
+            ("水位涨到白线，切到他的手，再切回刻度，读数和原来一样。", []),
+            ("计时器暂停，切到他的手，再切回，数字没变。", []),
+            ("第一锤造成裂纹，另一个场景第二锤让旧伤加深。", []),
+            ("她化成尘，木桌上没有留下印记。", []),
+            ("仅翻译：舞者骤停，摄影机继续向前滑半步。", []),
+            ("她化成烟，留下痕迹。舞者骤停，摄影机继续前移。", []),
+        )
+        for line, expected in cases:
+            with self.subTest(line=line):
+                self.assertEqual(rules.select(line)[0], expected)
+        self.assertTrue(rules.focus.time_locked("计时器暂停，切回仍然停在原读数。"))
+        self.assertFalse(rules.focus.time_locked("不要暂停计时器。"))
+        self.assertFalse(rules.select(cases[0][0], uncertain=True)[0])
+
+    def test_verified_event_priority_order_veto_and_ambiguity(self):
+        def row(group, n, *patterns):
+            return group, n, *map(re.compile, patterns)
+        def recommend(text, *rows):
+            return rules.focus.recommend(text, rows)[0]
+        event = row("REACTIONS", 840, "靠近", "相遇", "离开", "失败")
+        weak = row("PROOFS", 786, "靠近", "相遇")
+        other = row("REACTIONS", 841, "靠近", "相遇", "离开", "")
+        self.assertEqual(recommend("靠近，相遇，离开", weak, event), [840])
+        self.assertEqual(recommend("离开，相遇，靠近", event), [])
+        self.assertEqual(recommend("靠近，相遇，离开失败", weak, event), [])
+        self.assertEqual(recommend("靠近，相遇，离开", event, other), [])
+        exchange = row("EXCHANGE", 633, "递出", "麦克风", "握稳", "反悔")
+        self.assertEqual(recommend("递出麦克风，搭档握稳", exchange), [633])
+        self.assertEqual(recommend("握稳麦克风，再递出", exchange), [])
+        self.assertEqual(recommend("递出麦克风，搭档握稳，但又反悔", exchange), [])
+
+    def test_verified_method_discards_examples_and_cross_references(self):
+        text = ("## X845 · Test\n观察支点。另见X123。\n\n**可见过程**：先受力，再松开。\n\n"
+                "**局部改写**：不可照抄的例句。\n\n**不宜套用**：未接触时不用。\n\n"
+                "## X846 · Other\n隔壁章节。\n")
+        note = rules._sections(text)[845]
+        self.assertIn("先受力", note)
+        self.assertIn("未接触", note)
+        for token in ("隔壁", "例句", "X123"):
+            self.assertNotIn(token, note)
+        with patch.object(rules, "verified_file", side_effect=AssertionError("private pack read")):
+            lines, report = rules.resolve("", "X844,X852", "verified", local=False)
+            self.assertEqual(report["used"], ["X844", "X852"])
+            self.assertEqual(len(lines), 2)
+            self.assertNotIn("pack_version", report)
+
+    def test_legacy_pack_can_still_use_its_original_chapters(self):
+        def read(folder, source, name):
+            if name == "SKILL.md" and source is not rules._LEGACY:
+                raise ValueError("not upgraded")
+            return "## X362 · Test\n旧版动作。\n"
+        with patch.object(rules, "verified_file", side_effect=read):
+            lines, report = rules.resolve("", "X362", "auto", local=True)
+            self.assertEqual(lines, ["旧版动作。"])
+            self.assertEqual(report["pack_version"], "1.56.0")
+            self.assertEqual(report["chapter_count"], 521)
+            self.assertIn("legacy_pack_upgrade_available", report["notes"])
 
     def test_invalid_text_and_no_gate_on_literal_content(self):
         for s in ("R:\\path\\capture.png", "https://example.test/a?access_token=onlyatest", "data:audio/mp3;base64,AAA", "x\0"):

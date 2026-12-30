@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
 from functools import lru_cache
 from pathlib import Path
 
@@ -21,6 +22,12 @@ ROOT = Path(__file__).resolve().parent
 PACK = ROOT / "runtime" / "kling45"
 SOURCES = json.loads((ROOT / "kling45_sources.json").read_text(encoding="utf-8"))
 INDEX = {i: name for a, b, name in SOURCES[0]["chapters"] for i in range(a, b+1)}
+
+# The old bundle has byte-identical X02-X522 files. Keep existing workflows
+# working even when the owner has not upgraded the private directory yet.
+_LEGACY = {"version": "1.56.0", "files": {
+    "SKILL.md": "d00b7a43a5639a36b6f4854b60bee10ee3e4dc86e8704bbc5d2bd3444c7c6a56"
+}}
 
 # Two distinct clues on the same beat. These are small, original interventions,
 # not prompts, character templates, or a copy of a chapter library.
@@ -79,13 +86,46 @@ _SUPPORT_HINTS = {
 }
 
 
+# Public fallback: identify a change AND the evidence that makes it readable.
+# These are short writing constraints, not examples or private chapter text.
+_ACTION_HINTS = {
+    583: "第一次接触只改变物体的速度或方向，补接时再托稳；别在触碰前就让物体停住。",
+    593: "第一次脱手后交代物件落向何处，换成下一位接应者完成承重。不要复制道具。",
+    594: "失手后保留空手与物件分开的轨迹，落稳后才转移注意力。",
+    595: "用撞点分开入射与回弹两段，手要沿反弹后的线路去接。",
+    596: "给滚动物一条可见路径，再让阻拦者的脚切入路径、接触、消掉余速。",
+    696: "选取歌词中的一个变化作为动作或光线的转折，不逐个摆放歌词中的名词，不新增字幕。",
+    833: "先让眼睛明确看向画外的一点；给观众看到那个位置发生了什么以后，才写人物的下一步反应。",
+    834: "让掩饰动作改变局部外观，保留一个尚未消退的细节。不要另加独白解释。",
+    835: "把需要稳住的物件作为水平参照，躯干避让时用腕肘补偿；不要让物件与人一起大幅摆动。",
+    836: "先看手臂接住重量，脚在身体下方重新踩实后才撤手，不在两处支撑之间跳帧。",
+    837: "先顺着一个合理的视觉线索跟拍，出现能纠正判断的细节后，再转回真正的目标。",
+    838: "以同一个缺口为尺度：前一人穿过时空间仍够，缺口缩小后明确后一人的停步位置。",
+    839: "分别交代两次运动的出发时刻和方向，再让两条路径相交。碰撞前不能提前改变轨迹。",
+    840: "把主体的重组与脱落物分开计时。已经掉下的东西保留落点和当前状态。",
+    841: "多地动作分别铺垫，以同一个声音落点收束，不给每处单独重放一次声音。",
+    842: "先露出微小的节奏偏差，搭档察觉后接住这一下，下一拍两人再以同样动作回应。",
+    843: "遮挡期间后方动作已经在继续。揭开视野时从动作中段接上，别把让开当成起跑信号。",
+    844: "切出与切回使用同一进度参照。反应镜头占用真实时间，按原来速率推进画外事件，保留用户的具体读数。",
+    845: "先受力一侧随卸重回升，接收重量的一侧再下沉。保留同一水平参照和实际支点。",
+    846: "视线先误判来手的目标，防备动作只做一半；等手到达真正目标后再解除紧张。",
+    847: "沿离体物质的运动路线交代落点；形体消失后仍让承接表面的新变化可见。",
+    848: "把主体制动与机位减速分开。主体先静止，背景参照继续短距移动，镜头随后稳定。",
+    849: "保持同一受力点。每次撞击接着上一处损伤往下发展，区分初痕、扩大和最终结果，不能提前破开。",
+    850: "第一次凭触感尝试，失败后视线才移到接触处；下一次动作据此调整角度。",
+    851: "沿路径依次传递可见变化，用末端的变化限定主体入画的时机，不让起因抢先露面。",
+    852: "整体恢复时保留原稿指定的一处时间差，单独写清它何时追上或仍停住。",
+}
+
+
 def select(brief, requested="", *, uncertain=False):
     """One choice by default. Abstain on ambiguous, quoted or deliberately protected beats."""
+    requested = unicodedata.normalize("NFKC", requested)
     if requested.strip():
         ids = []
         for item in re.split(r"[\s,，、;；]+", requested.strip()):
             if not re.fullmatch(r"[Xx]?\d{1,3}", item) or int(item.lstrip("xX")) not in INDEX:
-                raise ValueError("章节范围 X02–X522。")
+                raise ValueError(f"章节范围 X02–X{max(INDEX)}。")
             ids.append(int(item.lstrip("xX")))
         if len(ids) > 2 or len(ids) != len(set(ids)):
             raise ValueError("最多选两条不同的导演方法。")
@@ -94,11 +134,11 @@ def select(brief, requested="", *, uncertain=False):
         return [], "unbalanced_quotes"
     if focus.text_only(brief):
         return [], "text_only_request"
-    intent = focus.motion_intent(brief)
+    intent = focus.event_intent(brief) or focus.motion_intent(brief)
     if intent:
         return intent
     hits = set()
-    for clause in re.split(r"[\n;；。！？!?]", brief):
+    for clause in focus.editable_spans(brief):
         for span in re.split(r"[,，]", clause):
             if re.search(r"保留|照旧|不变|不需要|不要|不用|无需|不是|没(?:有|要)|不许|不改|禁止|仅翻译|只翻译|片名|标题|\b(no|never|not|keep|preserve|unchanged|title|translate)\b", span, re.I):
                 continue
@@ -131,7 +171,7 @@ def verified_file(folder, source, name):
     return data.decode("utf-8-sig")
 
 
-@lru_cache(maxsize=64)
+@lru_cache(maxsize=96)
 def _sections(text):
     heads = list(re.finditer(r"^##\s+X(\d+)(?!\d|[–—-])[^\n]*\n", text, re.M))
     result = {}
@@ -143,6 +183,21 @@ def _sections(text):
                 break
             if not re.search(r"(?i)https?://|www\.|(?:^|\s)[A-Z]:[\\/]|[<>{}]", para):
                 lines.append(re.sub(r"\[([^]]+)\]\([^)]*\)", r"\1", para).replace("*", "").strip())
+        # Newer chapters keep the actionable beats below bold labels.
+        # Do not forward sample rewrites, counterexamples, or other chapters.
+        if int(head[1]) >= 523:
+            lines = ["".join(sentence for sentence in re.split(r"(?<=[。；])", p)
+                             if not re.search(r"(?<![A-Za-z0-9])X[0-9]{2,3}", sentence)) for p in lines]
+            labels = r"镜内可见|可见过程|不宜套用|换题检查|换题复查"
+            for match in re.finditer(rf"^\*\*({labels})\*\*[:：]\s*([^\n]+)", body, re.M):
+                fragment = match[2].strip()
+                if re.search(r"(?i)https?://|www\.|[<>{}]|[\[\]]|[A-Z]:[\\/]", fragment):
+                    continue
+                # Omit cross-references rather than suggesting a second action.
+                fragment = "".join(p for p in re.split(r"(?<=[。；])", fragment)
+                                   if not re.search(r"(?<![A-Za-z0-9])X[0-9]{2,3}", p))
+                if fragment:
+                    lines.append(f"{match[1]}：{fragment}")
         result[int(head[1])] = " ".join(lines)[:540]
     return result
 
@@ -159,6 +214,7 @@ def resolve(brief, requested, choice, *, local, uncertain=False, mv=False):
     ids, reason = select(brief, requested, uncertain=uncertain)
     hints = {i: hint for i, _, _, hint in RULES}
     hints.update(_SUPPORT_HINTS)
+    hints.update(_ACTION_HINTS)
     private = choice != "builtin" and local
     pack = PACK / SOURCES[0]["name"]
     report = {"engine": "t8-kling45/1", "source": "builtin", "chapter_count": len(INDEX),
@@ -166,26 +222,38 @@ def resolve(brief, requested, choice, *, local, uncertain=False, mv=False):
               "used": [], "notes": [], "mv": "builtin" if mv else "off"}
     if choice == "verified" and not local:
         report["notes"].append("private_pack_local_only_builtin_selected")
+    legacy = False
     if private:
-        try:
-            verified_file(pack, SOURCES[0], "SKILL.md")
-            report["pack_version"] = SOURCES[0]["version"]
-        except (ValueError, OSError):
+        for version in (SOURCES[0], _LEGACY):
+            try:
+                verified_file(pack, version, "SKILL.md")
+            except (ValueError, OSError):
+                continue
+            report["pack_version"] = version["version"]
+            legacy = version is _LEGACY
+            if legacy:
+                report["notes"].append("legacy_pack_upgrade_available")
+                report["chapter_count"] = 521
+            break
+        else:
             if choice == "verified" or pack.exists():
                 report["notes"].append("verified_skill_unavailable_using_builtin")
             private = False
-    if private and reason != "explicit" and not uncertain:
+    if private and reason not in ("explicit", "text_only_request") and not uncertain:
         try:
-            pairs = focus.load(pack)
+            pairs = focus.load(pack, legacy=legacy)
         except (OSError, ValueError):
             report["notes"].append("no_verified_cue_index_builtin_selection")
         else:
-            ids, reason = focus.recommend(brief, pairs)
+            recommended, decision = focus.recommend(brief, pairs)
+            # An empty optional index is not a veto on a specific public match.
+            if decision != "no_match":
+                ids, reason = recommended, decision
             report.update(cue_pairs=len(pairs), selection=reason, requested=[f"X{i:02d}" for i in ids])
     lines = []
     for index in ids:
         note = ""
-        if private:
+        if private and (not legacy or index <= 522):
             try:
                 note = private_note(index)
             except (OSError, ValueError):

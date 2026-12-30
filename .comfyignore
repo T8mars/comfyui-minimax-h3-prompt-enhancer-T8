@@ -16,9 +16,8 @@ case_templates/source_batches/
 /web/js/assets/t8-case-previews/*.gif
 /web/js/assets/.t8-case-previews-*/
 
-# Full GitHub installs keep the standalone llama-server bootstrap and optional
-# environment/network compatibility helpers.  Registry installs use the
-# in-process llama-cpp-python runtime and audited provider transport instead.
+# Both distributions use the same in-process Python binding. Exclude the
+# optional model helper, the historical test backend and GitHub-only helpers.
 install_local_qwen.py
 local_qwen_standalone_runtime.py
 environment_defaults.py

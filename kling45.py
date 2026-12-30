@@ -9,6 +9,7 @@ from .completion_recovery import recover_outputs
 from .film_workflow import T8CharacterPerformanceBibleIO
 from .kling45_contract import CHANNELS, NODE_ID, OFFLINE, PROFILES, RATIOS, TASKS
 from .kling45_output import select_saved
+from .kling45_rules import INDEX as DIRECTOR_CHAPTERS
 from .local_qwen_provider import LOCAL_QWEN_API_MODE
 from .local_qwen_runtime import (
     AUTO_MMPROJ, LOCAL_COMFY_MEMORY_POLICIES, LOCAL_REASONING_OPTIONS,
@@ -132,7 +133,7 @@ class Kling45PromptEnhancer(io.ComfyNode):
             text("locked_text", "逐字保留（一行一项）", link=True),
             text("reference_context", "素材与角色说明", link=True),
             choice("skill_mode", "导演规则来源", ("auto", "builtin", "verified")),
-            text("chapter", "导演章节（可选 X02–X522）", multiline=False),
+            text("chapter", f"导演章节（可选 X02–X{max(DIRECTOR_CHAPTERS)}）", multiline=False),
             choice("rewrite_mode", "改写力度", ("balanced", "faithful", "creative")),
             choice("quality_mode", "质量检查", ("check", "repair", "off"), tip="repair 最多追加一次写词请求。"),
             choice("media_policy", "给写词模型的素材", ("visual", "description_only", "original_video")),

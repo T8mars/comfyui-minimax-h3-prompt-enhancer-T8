@@ -1,8 +1,8 @@
 [
   {
     "name": "kling45-motion-director",
-    "version": "1.56.0",
-    "pin": "1acc80b859028419b060b28f9d3dcf16eb07ac2f",
+    "version": "1.89.0",
+    "pin": "1afd78495c633a449699c227c50f3108507d6043",
     "chapters": [
       [
         2,
@@ -263,35 +263,218 @@
         513,
         522,
         "references/glance.md"
+      ],
+      [
+        523,
+        532,
+        "references/signals.md"
+      ],
+      [
+        533,
+        542,
+        "references/afterimage.md"
+      ],
+      [
+        543,
+        552,
+        "references/counterpart.md"
+      ],
+      [
+        553,
+        562,
+        "references/parallax.md"
+      ],
+      [
+        563,
+        572,
+        "references/coupled.md"
+      ],
+      [
+        573,
+        582,
+        "references/aftermath.md"
+      ],
+      [
+        583,
+        592,
+        "references/gesture.md"
+      ],
+      [
+        593,
+        602,
+        "references/recovery.md"
+      ],
+      [
+        603,
+        612,
+        "references/consequence.md"
+      ],
+      [
+        613,
+        622,
+        "references/scopeplay.md"
+      ],
+      [
+        623,
+        632,
+        "references/cuefield.md"
+      ],
+      [
+        633,
+        642,
+        "references/exchange.md"
+      ],
+      [
+        643,
+        652,
+        "references/carryover.md"
+      ],
+      [
+        653,
+        662,
+        "references/tracking.md"
+      ],
+      [
+        663,
+        672,
+        "references/stagingflow.md"
+      ],
+      [
+        673,
+        682,
+        "references/dynamics.md"
+      ],
+      [
+        683,
+        692,
+        "references/sequence.md"
+      ],
+      [
+        693,
+        702,
+        "references/causalpath.md"
+      ],
+      [
+        703,
+        712,
+        "references/cuepaths.md"
+      ],
+      [
+        713,
+        722,
+        "references/timingarc.md"
+      ],
+      [
+        723,
+        732,
+        "references/carrycut.md"
+      ],
+      [
+        733,
+        742,
+        "references/payoff.md"
+      ],
+      [
+        743,
+        752,
+        "references/imprint.md"
+      ],
+      [
+        753,
+        762,
+        "references/wake.md"
+      ],
+      [
+        763,
+        772,
+        "references/relaybeat.md"
+      ],
+      [
+        773,
+        782,
+        "references/countermotion.md"
+      ],
+      [
+        783,
+        792,
+        "references/sceneanchors.md"
+      ],
+      [
+        793,
+        802,
+        "references/relayfocus.md"
+      ],
+      [
+        803,
+        812,
+        "references/eventscope.md"
+      ],
+      [
+        813,
+        822,
+        "references/outcome.md"
+      ],
+      [
+        823,
+        832,
+        "references/handover.md"
+      ],
+      [
+        833,
+        842,
+        "references/response.md"
+      ],
+      [
+        843,
+        852,
+        "references/followthrough.md"
       ]
     ],
     "files": {
-      "SKILL.md": "d00b7a43a5639a36b6f4854b60bee10ee3e4dc86e8704bbc5d2bd3444c7c6a56",
+      "SKILL.md": "617d1ee7f24ec5c69046e62eb00648a0eb85bc2da5f508e0cd7130cce53a4245",
       "references/adapt.md": "fc2ae32a19490e8639a0586d950d796d3e7099925ff974b0610411e84699b051",
       "references/aftercue.md": "c82ea180da6d05de0e185025d63bfc0029518a8d6611c0adf40d2d53982401ba",
+      "references/afterimage.md": "1cf8d9258c0eba34b5b81558d38cac09b123ad949a247f6c7a1a46847f27a0fa",
+      "references/aftermath.md": "a4d8dd96083336c90b317d61b03ee400f3b9a3a1ca966f65476fb4ad8a1b5e0d",
       "references/balance.md": "237f8c68376843278e98688e4ada3a5039c5af6c89a06505f22cdb77a01345b9",
       "references/beats.md": "8ba28dfa8c42eb88bdb223c75b657270f62b45f47298fd4acfdb7535fa29414b",
       "references/blocking.md": "24371685c248f48c08e6ac69c74c0228c54ac0d6480926306e3e0ef82e15654d",
       "references/bridge.md": "87dbff03072d4f6c07b32ce48b21a37d8ea4013802dff81a31803910750c87df",
       "references/cadence.md": "0b94c6efa78329bc03f0cc22708d7bc7b7f845058930f96d73f7da3a8abe7dcb",
       "references/carrier.md": "d5966cb85cac825c8443ffbabb2d83509db3dd063a441447665f82713b1edb2c",
+      "references/carrycut.md": "aacae0244f37220c45a9830025f5497a5a7919fa93603e242c2250540e88613d",
+      "references/carryover.md": "fab8598104ab8fb8f7f5f8e0b5fb8a691deec0ae457c8494e7c9e1b9f8eb7cbd",
+      "references/causalpath.md": "7336bf8d92cd8c898ff98100b4b501289aa5303e2faf0973c9eaff0467360ac5",
       "references/cause.md": "4a57999de449960c62faf783d48112bb6517dd9f5d64492c9cb505112cf5fd2a",
       "references/choicepoint.md": "99387287801a71fdbcc30d321debdc109175997f7379dd32b9e6d93da92420ce",
       "references/choices.md": "011523b144a76dacabe8b07c44956f38a6dc6423bbfad0df976aa92ef36bd96f",
       "references/conflicts.md": "7135b69111b34a0e20e11bcba7dadb2553c0315975904a66e638bae2122b96e8",
+      "references/consequence.md": "5099c46bbc66d2f137ae71aaeddcb35ae25b12422e7293901a68ee208c221c2e",
       "references/contact.md": "7c05b65edd051641c89f83d6bc60e2dfef0c5f30b8644c52f9096240f5ac8ae3",
       "references/continuity.md": "6b9d1b2341ebbf0b01a300200ae088315f6c145fae2b2cd83bb3ad593e3b12a4",
+      "references/countermotion.md": "68e359e6ab7cb3354eae747ef4d75a98a26b4f3fed053c26779e18dd2ab668f1",
+      "references/counterpart.md": "b51d662c010bed798dbe1fc99a1ffc53f6d65df39db112273df4df3efb11a51c",
       "references/counterread.md": "d995fc94aa8649ac0739cb7c02de309f3f9c16141de0e2ec3e3ff3036b7be2a4",
+      "references/coupled.md": "806fbd92c404b9d6ae56304b055b1ac54d27e9b52ed688cc0c4b46efaece9dc9",
       "references/crosscut.md": "0f12429bdf11d78c6c56229a5bbaacb5c697a7affd3c6f597c352c09d39d75eb",
+      "references/cuefield.md": "91334652bd1585277d213c32dd9233e72e24865ae713613cc7b64a1d71335bab",
+      "references/cuepaths.md": "3c4545e79f7f77e055ebd95b420dc687feff7491647daa0601ba6637d50b4774",
+      "references/dynamics.md": "870134f8a591f37006dd37d6d66f8544098ce63a35bcc27333d58be71ab4b79a",
       "references/echo.md": "9e3ca3640d6463ac9e9ad6fbd9002609f2314885d12a371dd712af6d84f0f737",
       "references/edge.md": "f5707a072fd1a748cc67b9a31c018f31a2ca1985082c42361d474d6223a10f89",
+      "references/eventscope.md": "2890f76a66433f353f656c8b8268e32cb0f0528ab6665ab9bdf7b1a5f48a3c3a",
+      "references/exchange.md": "cdcaa206e07f31f973ce608fbafadb57c122381ba0baff4029f620afebd81e48",
       "references/fieldbook.md": "48d481f7ca51afdad6a06a79b3083ebbf96199286702ffb5e52f4f988d280307",
       "references/fieldmarks.md": "ab30c2eb80bf5f655f450864b7472e513c0c219b1ddc08a68fa8907c320f4cf8",
       "references/flux.md": "48f421d17b20a7abe62a213d255508cf7d77a5abd0b7ae35bccd7bc94edb0664",
+      "references/followthrough.md": "58b77f296d54ddf716d4ab1f1ba202f8ba87d72ecf860291e16397fc61013500",
       "references/frame.md": "5c19b0d26122ec91049b7757895ed47ee0bf10f3309728a39a1cb87fcd95cc32",
       "references/fulcrum.md": "a50ba482ab7fa007f6128c1ecfa78c9dbf6524f755c7ed524fe4a40519dbb70c",
+      "references/gesture.md": "222a1c7e699f558644c6c3c26db98bac10d2e7e6290f3ec384e805bc5a0eedcd",
       "references/glance.md": "a8a71129f9dcf3cc5e626d56dd5a20021954ee060d2e64ee8e9fae1f9412db52",
       "references/handoff.md": "4274195355ee5bf816c4252b0c10903f46f630d71db66eecf3bc1b2ec9e6dc78",
+      "references/handover.md": "eef5a452d4ab977ae405436379128f12375cec8c3b5c3b658bc9d99a112fcb83",
+      "references/imprint.md": "25c2d3ccff25c74501ac6f2a0c8a7efd31f81b02bcf0c726699768519fa77c3f",
       "references/intent.md": "05c31cc531dd8fd0d66b8774a43345bd3ecc642666f1a5209aea9ad4ab739710",
       "references/intentional.md": "41f92917763860c6b44f2d85a0b3c66d877d1afe3f85810696c2a00f156e90df",
       "references/layers.md": "67da71d40fdaa51bb2c6b01c6f8c271506de94d40636b8da9fece80bcf373015",
@@ -300,24 +483,39 @@
       "references/night.md": "6fc495f66aff8ba130b6243b9a6587a09e8e1b318c8b853cfa77fc24876db706",
       "references/offcut.md": "248c9f58e3dfa4f959afd461b14f1284e8402bc7f3e15efd391c97b0762a816c",
       "references/onsite.md": "f2b3ed66b872e451d2f0f0fa1ebc470814429b9ed3c264df582bee4a982e0fa1",
+      "references/outcome.md": "bd7c877042691ba40fa88c1cba7fb1b3878716845a824925bf301895446f1c78",
+      "references/parallax.md": "8a11e1d346788f620adc8cd118701d52330711113400e2265058fe57667c0320",
       "references/path.md": "73bdca53f453721462a8e4789ab993a7d64b39e9f71eaa800099beecc0524900",
+      "references/payoff.md": "bd802444499b87345ba46d572d55957b79bd9a30a3b8b18bc3f0d0eb2194adb0",
       "references/performance.md": "a1347840fd4e09c40bb8d158686735236b5844707ceb6c11a50b817f1e0743c2",
       "references/plane.md": "bd2a192909b8901ff30a3fa7b5f684d820562b1f34dc00c73ca9cb9a96e1402e",
       "references/precision.md": "390e42df475c3c481d67d9a4b1a5783b503921b8124aa70c2a2a8647f1620986",
       "references/proof.md": "0bb169b64695f126c129ab7459adde4a9b19f1ef45bc053ac93b3927d9365065",
       "references/pulse.md": "ad31058cde53fb05d9e502175de59b0d5aa6b65bfc87107cbac02a4d4af3fde7",
+      "references/recovery.md": "d5ef58c0e5c6931305f6dbc465744bbfd5e27481fc62e813aafa9342ce06dffe",
       "references/relay.md": "6a1367013ebc1efdaf7a6c2ec4772b5271986cfe3948e8e061769d1656bb8283",
+      "references/relaybeat.md": "4e30be8c02593d1d808517ee41269f90cfe6358722391f606b0081e29f8c0e0d",
+      "references/relayfocus.md": "110367d94500e514efdfad96bac6cb6949542d8959f0a954d348cda76f24df2a",
       "references/relayview.md": "d913ef03092c62ff3b03f41ca3ebe3308a31e2c6a6e968856e13661400248586",
       "references/reprise.md": "7df6c271dc84543956d46184202db2df4478a5e9a7df64ab33377c343c87fbd8",
+      "references/response.md": "6e8281e883a2aa3770fb9972097a3e128c3c9677e4f62837893f216ff34c766b",
       "references/reveal.md": "558f9d7560458d376dbe582f9a6cc91d7621b6be16f8e1242317f2920febea7b",
+      "references/sceneanchors.md": "79c7def41c2005b81d7127e93ea6275ebe56583444ad69ba74c6ac488c23bb32",
+      "references/scopeplay.md": "1e1978b679f4c7e6868df7a57eb9946d7d236d70c810a9d6e3acc9780fe3601a",
       "references/seam.md": "f097c7f2e4454732076667bda5073dfd547881be9f1f2494025a1ed554e19f9e",
+      "references/sequence.md": "823322120432cf1dca20750639448cbef77b71f32aed89b478d1159e5edd8d66",
       "references/shift.md": "ea47c07c019a236ad5f527f61822e12d2d84891eaa01d83328b4ce1a35fc2551",
+      "references/signals.md": "7ac31c6a6049aac6128586c9fef1f3a54e94dce3ed591c97f180f914b26d9a26",
       "references/staging.md": "0e3ae9058d72d21c522788649788d4d3f81d0235dfd2bc03bb2a9a25d8417333",
+      "references/stagingflow.md": "d0f82277b165b1955e086a3167bb0a4f04a8489a3587bd9abb6457a91872943f",
       "references/strand.md": "90208d889ccd0cc0f4c22836e86dc66831a374c8577fa6377f44ca0ccddd0483",
       "references/tactile.md": "15a5adbf59bfb6936af771493b6979558e19a7bc346eaca333573f3bfb266d69",
+      "references/timingarc.md": "e9a9fd7ace850a48442c91bd36a3b0c2f7623466fbfbb0dcf06c083bed5c83ac",
       "references/trace.md": "7806a58c117e8c336d628ec1ac13afbc87971f247d2fb0bd7a128e625048c813",
+      "references/tracking.md": "3974b49daf61466a3e73c3310c60f158b2a44a7229b8cb1dd029582a7ef37944",
       "references/transfer.md": "25c5dad3d61b9e9ffd7da982fa285fd5987ffbca35177a001970d4b69d033e46",
       "references/turn.md": "d8a8fe5cb9bf06820454da5fa120d4ac91edaa2215f607cc464663220f090ba0",
+      "references/wake.md": "75e538d44ecf2ac1df44f718da33c916d6e88e2ca986fe78920c8a4e9c8d4595",
       "references/witness.md": "1eccdde12a5ce7d2e2310d8db7caf16640c5736e5213f32e6a0f380985f39cf3"
     }
   },

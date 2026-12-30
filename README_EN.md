@@ -11,8 +11,11 @@ Explicit backend proxy settings and `NO_PROXY` are respected; hosts without prox
 
 Find **Kling 4.5**, enter a brief, set delivered seconds and shots, select a writer and click **Enhance only**. Connect the first output to T8 Show Text. This is a writer, not a video submission node.
 
+The optional local **v1.89.0** director pack (X02–X852) adds guidance for elapsed time across cuts, reactions and cumulative impacts. Private material is not bundled. [Install, upgrade or restore](docs/kling45.md)
+
 - Keyframes define endpoints. References are 1–9 simultaneous image roles. Use sampled footage for analysis and local audio for rhythm. The Kling destination is independent of the writing provider.
-- Shot count and the total character target stay visible. Six shots in 45 seconds are one prompt. Select segments for longer plans. Direct performance, action, VFX or an MV, or revise just a timed passage of an existing script.
+- Seconds, shots and the total character target stay visible. With seconds and shots set to 0 and direction on Auto, “K-pop dance, 45 seconds, 60 shots” plans a single 60-shot MV prompt. Select segments for plans over 45 seconds.
+- **Inspect** shows the current plan and attached references. Recheck image roles after disconnecting a reference in the middle. Switching output segments or restoring an earlier draft reads cached writing, not the new inputs.
 - Local GGUF is the default; model and projector follow the writer. Public installs use built-in direction. Verified private references stay local. Cloud writing may cost money; visual transfers and multi-call work require explicit choices. Verify bindings before generation.
 
 [Guide and local pack](docs/kling45.md) · [Node help](web/js/docs/Kling45PromptEnhancerT8/en.md)
@@ -311,7 +314,7 @@ Or install with Comfy CLI:
 comfy node install minimax-h3-seedance-music3-prompt-enhancer-t8
 ```
 
-The Registry package contains the node runtime code, pinned official Skills, the non-official case library, eight official GIFs, and a small preview-channel manifest. The 654 T8 GIFs are not embedded in the Registry ZIP. When a user opens a T8 case, the node downloads only its small release shard and caches it under `ComfyUI/user/t8_prompt_enhancer/preview_assets`. The package still excludes API keys, tests, source delivery batches, the standalone `llama-server` runtime, install/download scripts, and GGUF weights. Local GGUF mode in a Manager install uses `llama-cpp-python` from the active ComfyUI Python environment. Use the recommended full GitHub install when you need the pinned `llama-server`, PATH fallback, environment defaults, or the explicit credential connection probe.
+The Registry package contains the node runtime code, pinned official Skills, the non-official case library, eight official GIFs, and a small preview-channel manifest. The 654 T8 GIFs are not embedded in the Registry ZIP. When a user opens a T8 case, the node downloads only its small release shard and caches it under `ComfyUI/user/t8_prompt_enhancer/preview_assets`. The package still excludes API keys, tests, source delivery batches, the standalone `llama-server` runtime, install/download scripts, and GGUF weights. Both GitHub and Manager installations use the active ComfyUI Python environment for GGUF inference. The GitHub checkout also includes an optional model download and wheel verification script.
 
 All 662 official/T8 previews remain available. The main repository retains the eight official GIFs and the previous 377 T8 GIFs as an offline baseline; all 654 T8 previews, including new additions, are updated through the versioned [`comfyui-minimax-h3-prompt-enhancer-T8-assets`](https://github.com/T8mars/comfyui-minimax-h3-prompt-enhancer-T8-assets) release channel. Shards, individual GIFs, catalog identities, and source hashes are verified before cache installation. Offline or failed preview downloads never stop prompt enhancement.
 
@@ -535,13 +538,7 @@ Subdirectories are supported. The scanner reads lightweight GGUF metadata, separ
 
 `Local tokens per generation (including thinking)` is the shared generation ceiling for reasoning and the final artifact. The former 8192 ceiling was a conservative project guardrail, not a Qwen or llama.cpp limit. New nodes and bundled examples default to `16384`, and users may set `256–61440`; existing workflows retain their saved value and can be raised manually. Prompt text and every explicitly connected image/video are preserved first. When the configured ceiling would crowd out valid reference media, the node automatically lowers the effective ceiling for that run instead of misreporting that Ref2VA accepts only one image. If the context cannot hold all media plus the minimum 256-token output, the error reports the approximate required context; increase `local_context_size` from `32768` to `65536`, shorten the prompt/template, or lower the video sampling rate. Larger contexts consume more RAM/VRAM.
 
-Full GitHub-install runtime fallback order:
-
-1. The pinned `llama-server` installed by this repository.
-2. A `llama-server` available on system `PATH`.
-3. `llama-cpp-python` already installed in the active ComfyUI Python environment.
-
-Manager/Registry installs use only the in-process `llama-cpp-python` backend so the archive can pass the Registry's automated security review without shipping an external-process launcher. Both install forms scan the same `ComfyUI/models/LLM/` tree and preserve the same workflow inputs.
+GitHub and Registry installations use **only** the in-process `llama-cpp-python` binding. There is no bundled server lookup, PATH search, subprocess or fallback. If you previously used only a standalone server, install a matching wheel in the Python interpreter that runs ComfyUI. Existing services and files are left alone. Cloud providers and the explicit Strata bridge do not require the wheel. Existing GGUF model paths, projector choices and workflow inputs are unchanged.
 
 If the active ComfyUI Python environment has no usable `llama-cpp-python`, all three core nodes now include a **Get prebuilt llama-cpp-python Wheel** button linking to [JamePeng releases](https://github.com/JamePeng/llama-cpp-python/releases). Choose a wheel that matches the actual ComfyUI Python ABI, operating system, and CUDA version, then install it with ComfyUI's Python rather than the system Python:
 
@@ -549,9 +546,9 @@ If the active ComfyUI Python environment has no usable `llama-cpp-python`, all t
 & "path\to\ComfyUI\python.exe" -m pip install "path\to\llama_cpp_python-....whl"
 ```
 
-This is an optional third-party binary source. The node never downloads or installs a wheel silently. Fully restart ComfyUI after installation and use **Check local Qwen installation / rescan GGUF** to verify the imported native runtime. Full GitHub installs retain the pinned `install_local_qwen.py --runtime` llama-server path; Manager archives intentionally omit that downloader/launcher.
+This is an optional third-party binary source. The node never downloads or installs a wheel silently. Fully restart ComfyUI after installation and use **Check local Qwen installation / rescan GGUF** to verify the imported native runtime. Choose the CPU or CUDA build appropriate for your hardware.
 
-The node does not download large models during execution. From the node directory, run:
+From the GitHub checkout, `--runtime` checks the binding only. The node never installs a wheel or downloads weights during execution. Use `--model` to fetch and verify selected model files explicitly. Running the helper with no flags also downloads the default model.
 
 ```powershell
 & "path\to\ComfyUI\python.exe" install_local_qwen.py --dry-run
@@ -570,7 +567,6 @@ Pinned installer assets:
 | Optional third-party model | `qwen3.8-27b-uncensored-fp8-q4_k_m.gguf` | 15.66 GiB |
 | Optional compact third-party model | `Qwen3.8-9B-heretic-uncensored.i1-Q6_K.gguf` | 6.85 GiB |
 | Visual projector | `mmproj-F16.gguf` | 0.86 GiB |
-| Runtime | llama.cpp `b10436` | Platform-dependent |
 
 `heretic-9b` installs only the pinned text model because its upstream repository does not publish a matching mmproj. It works directly for Music 3 and text-only H3/Seedance requests; image or sampled-video use requires a separately supplied compatible 9B projector, selected through AUTO matching or explicitly by the user. The existing 27B default remains unchanged for workflow compatibility. More generally, H3 and Seedance require a compatible `mmproj` whenever images or sampled video frames are connected. Music 3 is text-only and never loads a visual projector. Local video analysis uses timestamped sampled frames in an ordered contact sheet; it analyzes visible sequence only and never claims to read or transcribe the original audio track.
 
@@ -580,7 +576,7 @@ The compact 9B Q6_K model passed a real llama.cpp compatibility run with 12/12 d
 
 **Slow local enhancement on a 16 GB card?** The in-process llama-cpp-python backend estimates the GPU layer budget from available CUDA memory, GGUF size, projector and context. When the model exceeds that budget, it keeps part of Qwen3.8 on the CPU or, on supported Qwen4 builds, offloads routed experts first. Look for [T8 GGUF] in the console. The node does not silently shorten context or output limits. For shorter requests try 16384 context, 2048 output and thinking off. Allow more context for long prompts or multiple images. Restart ComfyUI after updating to release previously cached models.
 
-For responsive use, 24 GB or more VRAM is recommended. A 16 GB GPU can partially offload to system memory with the standalone server's fit strategy; at least 32 GB RAM is recommended in that configuration. CPU-only execution may work but is not expected to be interactive.
+Actual speed depends on your card, available RAM, build and context. The in-process manager serializes local requests; cancellation may wait for a synchronous model call to return. No local GGUF port or service token is needed.
 
 When alternating GGUF and video/image workflows, the AUTO memory policy rechecks ComfyUI memory before each local task, including reuse of a warm GGUF. The explicit Keep Comfy models policy still prevents automatic release. ComfyUI's free-memory action does not itself unload this node's warm GGUF; prefer the default unload-after-run policy when alternating large models. Version 1.42.1 fixes a missing memory check on warm reuse. The complete hardware-specific stall reported in issue #25 has not been reproduced on the same GPU and model.
 

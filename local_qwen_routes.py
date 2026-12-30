@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import sys
-from pathlib import Path
 from typing import Any
 
 from .local_qwen_runtime import LLAMA_CPP_PYTHON_WHEELS_URL, runtime_status
@@ -30,19 +29,14 @@ def register_local_qwen_routes() -> None:
 
     async def status_route(request: Any) -> Any:
         refresh = str(request.query.get("refresh", "")).casefold() in {"1", "true", "yes"}
-        standalone_installer = Path(__file__).resolve().parent / "install_local_qwen.py"
         return web.json_response(
             {
                 **runtime_status(refresh=refresh),
                 "provider": "local_llama_cpp_gguf",
                 "vision_mode": "timestamped_sampled_frames_no_audio",
                 "music_mode": "text_only_no_mmproj",
-                "standalone_installer_available": standalone_installer.is_file(),
-                "install_command": (
-                    "python install_local_qwen.py"
-                    if standalone_installer.is_file()
-                    else "Install a matching llama-cpp-python wheel with the active ComfyUI Python"
-                ),
+                "standalone_installer_available": False,
+                "install_command": "Install a matching llama-cpp-python wheel with the active ComfyUI Python",
                 "wheel_url": LLAMA_CPP_PYTHON_WHEELS_URL,
             },
             headers={"Cache-Control": "no-store"},
