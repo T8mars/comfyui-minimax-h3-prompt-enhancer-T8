@@ -429,6 +429,14 @@ class Loopback(unittest.TestCase):
         self.assertEqual(merged.count("请进"), 1)
         self.assertIn("门锁轻响，树叶沙沙作响。", merged)
 
+    def test_temporal_after_does_not_spend_a_repair_call(self):
+        self.replies.append(shots("纸船穿出桥洞阴影，阳光照亮水面。"))
+        result = self.run_node(prompt="纸船出桥后阳光落在水面。", quality_mode="repair",
+                               duration_seconds=6, shot_count=1)
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(result[-1]["repair_calls"], 0)
+        self.assertNotIn("spatial_cue_review", result[-1]["warnings"])
+
     def test_review_is_advisory_and_repair_cannot_send_more_than_once(self):
         brief = "她在窗前说‘不要动’，随即把信放到桌下。"
         draft = json.dumps({"shots": [{"camera": "", "action": "窗前她说‘不要动’，信搁在桌上。", "sound": "窗外雨声未停，伴随一声‘不要动’。"}]})

@@ -5,6 +5,12 @@ Semantic Versioning and match the versions published to the Comfy Registry.
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-30
+
+- Fix HappyWan workflow reloads when the prompt is linked or omitted from saved widget values. Fold unused director inputs without hiding connected ones, and keep local model and projector controls in sync with the active writing provider in Classic and Vue.
+- Prevent duplicate HappyWan preview requests after reload and restore cached segments without regenerating them. Show unresolved shared providers as pending in Kling 4.5 preflight rather than implying a local run.
+- Keep Kling 4.5 analysis independent of generation limits. Align cut times, full-width numbers and revised duration or shot instructions between the UI and backend. Avoid unnecessary continuity repairs for timing phrases and camera moves.
+
 ## [2.0.0] - 2026-12-30
 
 - **Local GGUF migration for GitHub installations:** the node now runs only through the in-process `llama-cpp-python` binding. It no longer discovers or launches `llama-server`. If you relied on that server alone, install a compatible wheel in ComfyUI's Python environment, then fully restart ComfyUI. Cloud writers do not require this wheel.

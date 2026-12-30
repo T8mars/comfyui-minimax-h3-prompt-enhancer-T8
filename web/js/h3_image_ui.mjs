@@ -130,11 +130,23 @@ export function linkedProvider(node) {
     return resolveProviderLink(node).source || null;
 }
 
-function providerState(node) {
-    const { choice, fallback } = resolveProviderLink(node);
+function providerState(node, { choice, fallback } = resolveProviderLink(node)) {
     const selected = Object.hasOwn(PROVIDER_MODES, choice) ? PROVIDER_MODES[choice] : null;
     const mode = selected || widget(node, "api_mode")?.value || MODES[0];
-    return { mode, label: fallback || selected ? mode : "共享配置（执行时确定）/ Shared config at execution" };
+    return { mode, known: Boolean(fallback || selected), label: fallback || selected ? mode : "共享配置（执行时确定）/ Shared config at execution" };
+}
+
+// Video preflight must not present a dormant local selection as the active
+// route (or as proof of an offline run) when a provider is computed upstream.
+export function writerPreview(node) {
+    const link = resolveProviderLink(node);
+    const state = providerState(node, link);
+    const dynamic = !state.known || (link.fallback && linked(node, "api_mode"));
+    return {
+        shared: !link.fallback, source: link.source || null,
+        mode: dynamic ? "" : state.mode,
+        label: dynamic ? "写词渠道执行时确定 / Writer at execution" : state.label,
+    };
 }
 
 export function effectiveMode(node) {

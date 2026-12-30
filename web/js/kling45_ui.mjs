@@ -1,6 +1,6 @@
 // Kling 4.5 controls. The saved order is independent from LiteGraph's live
 // widget order (converted sockets, actions and the section picker can move).
-import { effectiveMode, linkedProvider, providerLabel } from "./h3_image_ui.mjs";
+import { writerPreview } from "./h3_image_ui.mjs";
 
 export const ID = "Kling45PromptEnhancerT8";
 export const STATE = "t8_kling45_widgets_v1";
@@ -306,17 +306,32 @@ function quantity(raw) {
     return n+d;
 }
 
+// Only normalize numeric hints; never rewrite the user's text or linked widget.
+function numericWidth(text) {
+    return text.replace(/[０-９．：]/g, c => String.fromCharCode(c.charCodeAt(0)-0xfee0));
+}
+
+// Match the backend's decimal half-up clock, including collapsed adjacent cuts.
+function readStamp(item) {
+    const m = /^(?:(\d+):)?(\d+)(?:\.(\d+))?(?:秒钟?|s(?:ec(?:ond)?s?)?)?$/i.exec(item);
+    if (!m) return NaN;
+    const fraction = Number((m[3] || "").slice(0,7).padEnd(7,"0"));
+    const micros = Number(m[2])*1e6 + Math.round(fraction/10);
+    if (m[1] && micros >= 60e6) return NaN;
+    return (Number(m[1] || 0)*60e6 + micros)/1e6;
+}
+
 function scriptHints(body) {
     const stamp = /^\s*(?:[-*•]\s*)?(?:\d+(?:\.\s+|[、)）]\s*))?(?:(?:镜头?|shot)\s*#?[0-9一二三四五六七八九十百]+|第[0-9一二三四五六七八九十百]+镜头?)?[\s:：,、\[【(（]*((?:\d{1,2}:)?\d+(?:\.\d+)?)\s*(?:秒钟?|s(?:ec(?:ond)?s?)?(?![a-z]))?\s*(?:到|至|~|～|–|—|->?|→)\s*((?:\d{1,2}:)?\d+(?:\.\d+)?)\s*(?:秒钟?|s(?:ec(?:ond)?s?)?(?![a-z]))?/i;
-    const seconds = s => s.split(":").reduce((n,k) => n*60 + Number(k),0);
     let time = 0, shots = 0;
     for (const line of body.split("\n")) {
         const m = line.match(stamp);
         if (!m) { if (shots && line.trim()) return null; continue; }
         const tail = line.slice(m[0].length);
         if (!tail.trim() || (!/[秒:s镜\[【(（]/i.test(m[0]) && !/^\s*[:：\]】)）]/.test(tail))) return null;
-        if (time !== seconds(m[1]) || seconds(m[2]) <= time) return null;
-        time = seconds(m[2]); shots++;
+        const end = readStamp(m[2]);
+        if (time !== readStamp(m[1]) || !Number.isFinite(end) || end <= time) return null;
+        time = end; shots++;
     }
     return time >= 1 && shots <= 120 ? {seconds:time,shots,script:true} : null;
 }
@@ -325,10 +340,10 @@ function scriptHints(body) {
 // cache the text in the saved graph, or interpret quoted dialogue as controls.
 export function briefHints(text) {
     if (!text?.trim() || text.length > 24000) return {};
-    const masked = text.replace(/[ \t]+/g," ").replace(/“[^”]*”|「[^」]*」|『[^』]*』|‘[^’]*’|"[^"]*"|(?<![a-z0-9])'[^']*'/gi," ");
+    const masked = numericWidth(text).replace(/[ \t]+/g," ").replace(/“[^”]*”|「[^」]*」|『[^』]*』|‘[^’]*’|"[^"]*"|(?<![a-z0-9])'[^']*'/gi," ");
     if (/[“「『‘"]/.test(masked)) return {};
     const yes = re => [...masked.matchAll(re)].filter(m =>
-        !/(?:不要|不(?:做|拍|用|需|是|要|采用|使用)|取消|而非|避免|禁止|无需|\b(?:not|no|never|without|avoid|don't|do not)(?: (?:a|an|the|use|make|shoot)){0,2})\s*$/i
+        !/(?:不要|不是|不(?:要)?(?:做|拍|用|需|是|要|采用|使用|加入|选择)|取消|而非|避免|禁止|无需|\b(?:not|no|never|without|avoid|don't|do not)(?: (?:a|an|the|use|make|shoot)){0,2})\s*$/i
             .test(masked.slice(Math.max(0,m.index-32),m.index)));
     const mv = !!yes(/音乐录像|音乐视频|编舞|随(?:着)?节拍|卡点|舞曲|(?<![a-z0-9_])(?:MV|music video|choreograph[a-z]*|K[- ]?pop)(?![a-z0-9_])/gi).length;
     const clock = scriptHints(masked);
@@ -357,7 +372,8 @@ export function briefHints(text) {
     const single = yes(/一镜到底|(?<![a-z0-9_])(?:single (?:continuous )?(?:take|shot)|one[- ]take)(?![a-z0-9_])/gi)
         .some(m => !/(?:每(?:个)?(?:镜头?|段)|each (?:shot|segment))[^，,。;；\n]{0,10}$/i.test(before(m)));
     const count = yes(/(?<![\d.第\-–至到零一二两三四五六七八九十百])(\d+|[零一二两三四五六七八九十百]{1,6})\s*(?:个?镜头|镜(?!头|到|片|子|面|像|位)|-?\s*(?:shots?|cuts?)(?![a-z0-9_]))/gi)
-        .find(m => !/(?:第|最后|倒数|前|后|下|上|每|另|开始|开头|镜头|\b(?:first|last|next|previous|shots?))$/i.test(before(m)));
+        .find(m => (quantity(m[1]) > 0 || /cut/i.test(m[0])) &&
+            !/(?:第|最后|倒数|前|后|下|上|每|另|开始|开头|镜头|\b(?:first|last|next|previous|shots?))$/i.test(before(m)));
     return {seconds:secondsLabel ? quantity(secondsLabel[1]) : durations.size === 1 ? [...durations][0] : 0,
         shots:single ? 1 : shotsLabel ? quantity(shotsLabel[1]) : count ? quantity(count[1])+Number(/cut/i.test(count[0])) : 0, mv};
 }
@@ -366,11 +382,8 @@ export function briefHints(text) {
 // or the same list with either endpoint. Do not guess a connected duration.
 function cutCount(raw,duration) {
     if (!duration || !raw?.trim()) return null;
-    const points = raw.trim().split(/[,，;；\s]+/).filter(Boolean).map(item => {
-        const m = /^(?:(\d+):)?(\d+(?:\.\d+)?)(?:秒钟?|s(?:ec(?:ond)?s?)?)?$/i.exec(item);
-        if (!m || m[1] && Number(m[2]) >= 60) return NaN;
-        return Number(m[1] || 0)*60 + Number(m[2]);
-    });
+    const points = numericWidth(raw).replace(/(\d)[ \t　]+(?=秒|s)/gi,"$1")
+        .split(/[,，;；\s]+/).filter(Boolean).map(readStamp);
     if (!points.length || !points.every(Number.isFinite)) return 0;
     if (points[0] !== 0) points.unshift(0);
     if (points.at(-1) !== duration) points.push(duration);
@@ -391,7 +404,7 @@ function previewPlan(node,pins) {
     const dur = read("duration_seconds") == null ? null : Number(read("duration_seconds")) || hints.seconds || (known ? 10 : 0);
     const count = multi ? (read("prompt_count") == null ? null : Number(read("prompt_count")) ||
         (dur ? Math.ceil(dur/45) : 0)) : (read("split_mode") == null ? null : 1);
-    const active = multi ? Number(read("active_part")) : 1;
+    const active = count === 1 ? 1 : Number(read("active_part"));
     const custom = literal(node,"cut_times",pins);
     let shots = read("shot_count") == null ? null : Number(read("shot_count")) || hints.shots;
     const cuts = cutCount(custom,dur);
@@ -464,7 +477,7 @@ function plannedMedia(node, pins, source, writer) {
         const fps = source && writer.includes("GGUF") ? source : node;
         const rate = linked(fps).has("local_video_sample_fps") ? null : Number(value(fps,"local_video_sample_fps"));
         let detail;
-        if (pins.has("media_policy") || pins.has("api_mode") || (pins.has("provider_config") && !source))
+        if (pins.has("media_policy") || !writer)
             detail = "处理方式运行时确定";
         else if (writer==="T8 Offline" || policy==="description_only") detail = "不读画面，仅用文字";
         else if (policy==="original_video") detail = "请求原片，可能含声；需渠道支持及授权";
@@ -523,13 +536,14 @@ export function reviewMedia(report) {
 
 export function summary(node, prepared = null) {
     const pins = linked(node);
-    const source = linkedProvider(node), writer = String(effectiveMode(node));
-    const local = writer.includes("GGUF"), network = !local && writer !== "T8 Offline";
+    const { source, mode:writer, label } = writerPreview(node);
+    const local = writer.includes("GGUF"), network = writer ? !local && writer !== "T8 Offline" : null;
     const {dur, count, shots, multi, task, active, mv, estimated, warnings, unknown} = prepared || previewPlan(node,pins);
     const refs = [...pins].filter(k => k.startsWith("reference_images."));
     const route = pins.has("target_channel") ? null : value(node, "target_channel");
     const notes = [];
     referenceNotes(node,pins,refs,notes);
+    if (!writer) notes.push("写词渠道执行时确定，可能计费。请核对上游配置和素材授权。");
     if (!multi && dur > 45 && !pins.has("split_mode")) notes.push("单条最多 45 秒，请明确选择 segments / Switch to segments.");
     else if (dur && count && (dur > count*45 || dur < count)) notes.push("请检查时长和条数 / Check duration and count.");
     if (multi && count && active > count) notes.push("当前段号超出条数 / Part out of range.");
@@ -565,16 +579,17 @@ export function summary(node, prepared = null) {
     if (count>1 && (first || last || ["analyze","revise"].includes(task)))
         warnings.push("首尾帧、分析和返修请使用单条模式。");
     if (dur && count && dur/count < (route === "zzai" ? 4 : 3)) notes.push("短片需生成后裁取；增强器不会实际剪片。");
-    const model = local ? String(value(source || node,"local_model") || "").split(/[\\/]/).pop() : "";
-    const projector = local ? String(value(source || node,"local_mmproj") || "").split(/[\\/]/).pop() : "";
-    if (local && (!model.trim() || /未找到|no .*gguf found/i.test(model)))
+    const upstream = source ? linked(source) : pins;
+    const model = local && !upstream.has("local_model") ? String(value(source || node,"local_model") || "").split(/[\\/]/).pop() : "";
+    const projector = local && !upstream.has("local_mmproj") ? String(value(source || node,"local_mmproj") || "").split(/[\\/]/).pop() : "";
+    if (local && !upstream.has("local_model") && (!model.trim() || /未找到|no .*gguf found/i.test(model)))
         warnings.push("未找到本地主模型，请检查 models/LLM，再刷新模型列表。");
     if (network && (count>1 || shots>24) && task!=="analyze" && !value(node,"allow_multiple_calls") && !pins.has("allow_multiple_calls"))
         warnings.push("分段或超过 24 镜需多次写词。确认费用后开启「允许多次云端写词」，或改用本地 GGUF。");
     if (network && !writer.includes("Strata") && (first || last || video || refs.length) && value(node,"media_policy")!=="description_only" &&
         !value(node,"allow_cloud_media") && !pins.has("allow_cloud_media"))
         warnings.push("尚未允许发送画面。可选 description_only 仅用文字说明，或改用本地 GGUF。");
-    return { route, task, mode, writer: providerLabel(node), model: portable("local_model",model),
+    return { route, task, mode, writer: label, model: portable("local_model",model),
         media_inputs: plannedMedia(node,pins,source,writer),
         projector: portable("local_mmproj",projector), seconds: dur || "auto", prompts: count || "auto",
         shots_per_prompt: shots || "auto", target_chars: pins.has("total_chars") ? null : Number(value(node,"total_chars")) || 0,
@@ -585,24 +600,27 @@ export function refresh(node, force = false) {
     const opts = state.get(node);
     if (!opts) return;
     const pins = linked(node), read = name => value(node, name);
-    const task = read("task_type"), mode = String(effectiveMode(node)), source = linkedProvider(node);
+    const task = read("task_type"), {source, mode, shared} = writerPreview(node);
+    const upstream = source ? linked(source) : pins;
     const split = read("split_mode") === "segments";
     const refs = [...pins].some(k => k.startsWith("reference_images."));
     const visuallyLinked = refs || ["first_frame","last_frame","reference_video"].some(k => pins.has(k));
     const local = mode.includes("GGUF"), network = !local && mode !== "T8 Offline";
     const brief = literal(node, "prompt", pins);
+    const cuts = literal(node,"cut_times",pins);
     const original = ["revise","analyze"].includes(task) ? literal(node,"original_prompt",pins) : null;
     // Keep the strings out of layout keys and graph properties. A change of
     // text, linked constant or model should update feedback without resizing.
-    const key = JSON.stringify([task,mode,!!source,split,[...pins],opts.advanced,opts.page,read("target_channel"),
+    const key = JSON.stringify([task,mode,shared,upstream.has("local_model"),upstream.has("local_mmproj"),split,[...pins],opts.advanced,opts.page,read("target_channel"),
         read("director_profile"),read("shot_count"),read("duration_seconds"),read("prompt_count"),read("active_part"),
         read("media_policy"),read("allow_cloud_media"),read("allow_multiple_calls"),read("keep"),read("trim_start"),
-        read("analysis_only_images"), read("image_roles"), read("cut_times"), !!read("edit_range"), !!read("edit_excerpt"), !!read("reference_context")?.trim(),
+        read("analysis_only_images"), read("image_roles"), read("measure_audio"),
+        !!read("edit_range")?.trim(), !!read("edit_excerpt")?.trim(), !!literal(node,"reference_context",pins)?.trim(),
         value(source || node,"local_model"), value(source || node,"local_mmproj")]);
     const prev = layout.get(node);
-    if (!force && prev?.key === key && prev.brief === brief && prev.original === original) return;
+    if (!force && prev?.key === key && prev.brief === brief && prev.original === original && prev.cuts === cuts) return;
     const preview = previewPlan(node,pins), mv = preview.mv;
-    syncPorts(node, opts.advanced && opts.page===0, network && !source, task);
+    syncPorts(node, opts.advanced && opts.page===0, network && !mode.includes("Strata"), task);
     const basic = new Set(["prompt","target_channel","task_type","duration_seconds","shot_count","total_chars",
         "split_mode","output_language","director_profile","performance_mode","api_mode"]);
     if (split) for (const k of ["prompt_count","active_part"]) basic.add(k);
@@ -644,7 +662,7 @@ export function refresh(node, force = false) {
     const shots = widget(node,"shot_count");
     if (shots) shots.label = split ? "每条镜数 / Shots per prompt" : "镜头数 / SHOTS (0: auto)";
     const provider = widget(node,"api_mode");
-    if (provider) provider.label = source ? "共享配置优先 / Shared override" : "写词渠道 / Writer";
+    if (provider) provider.label = shared ? "共享配置优先 / Shared override" : "写词渠道 / Writer";
     const status = (node.widgets || []).find(w => w.k45status);
     const plan = summary(node, preview);
     if (status) {
@@ -655,13 +673,13 @@ export function refresh(node, force = false) {
     }
     const advanced = (node.widgets || []).find(w => w.k45advanced);
     if (advanced) advanced.label = (opts.advanced ? "▾ " : "▸ ") + "高级设置 / Advanced" +
-        (source ? " · " + (plan.model || providerLabel(node)).slice(0,42) : "");
+        (shared ? " · " + (plan.model || plan.writer).slice(0,42) : "");
     const run = (node.widgets || []).find(w => w.k45run);
-    if (run) run.label = network ? "▶ 仅增强 / Enhance only · " + (mode.includes("Strata") ? "Strata" : "云写词可能计费")
+    if (run) run.label = !mode ? "▶ 仅增强 / Enhance only · 渠道待定，可能计费" : network ? "▶ 仅增强 / Enhance only · " + (mode.includes("Strata") ? "Strata" : "云写词可能计费")
                                 : "▶ 仅增强提示词 / Enhance only";
     const shape = JSON.stringify([[...basic],[...pins],opts.advanced,opts.page,
         node.inputs?.map(p=>p.name),node.widgets?.length]);
-    layout.set(node, {key,brief,original,shape});
+    layout.set(node, {key,brief,original,cuts,shape});
     if (shape !== prev?.shape && node.computeSize && node.setSize) {
         const width = Math.max(500,node.size?.[0] || 536), computed = node.computeSize([width,0]);
         if (Number.isFinite(computed?.[1])) {

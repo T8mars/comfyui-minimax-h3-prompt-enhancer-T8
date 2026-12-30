@@ -412,3 +412,80 @@ test("Kling shows the verified chapter in Inspect without inventing an installed
     assert.match(text,/内置规则.*冲突.*本地 GGUF/);
     assert.doesNotMatch(text,/X803|本地包 v|sensitive_data|constructor/);
 });
+
+test("Kling: infer affirmative controls and parse delivery cuts at backend precision",()=>{
+    for (const text of ["不要做15秒，不要用一镜到底，改成8秒，三个镜头", "８秒，３个镜头。她说“４５秒，６０镜”。",
+                        "8秒，0个镜头，改为3个镜头"]) {
+        assert.deepEqual(briefHints(text),{seconds:8,shots:3,mv:false});
+    }
+    assert.equal(briefHints("0 cuts").shots,1);
+    assert.deepEqual(briefHints("０–３秒：列车进站。\n３–８秒：站台。"),{seconds:8,shots:2,mv:false,script:true});
+    const n=fixture();
+    set(n,"prompt","飞鸟。");
+    set(n,"duration_seconds",8);
+    for(const raw of ["0 秒，2 秒；00:05.5 s，8 秒","２ 秒，００：０５．５ 秒","2 5.5","2 seconds 5.5 秒钟"]) {
+        set(n,"cut_times",raw);
+        assert.equal(summary(n).shots_per_prompt,3);
+        assert(!summary(n).warnings.some(w=>w.includes("切点")));
+    }
+    for(const raw of ["2,2.0000001","00:60",",,；"]) {
+        set(n,"cut_times",raw);
+        assert(summary(n).warnings.some(w=>w.includes("切点无效")));
+    }
+    set(n,"cut_times","");
+    set(n,"split_mode","segments");
+    set(n,"active_part",2);
+    assert.equal(summary(n).active,1);
+    assert(!summary(n).notes.some(w=>w.includes("Part out")));
+    set(n,"duration_seconds",60);
+    assert.equal(summary(n).active,2);
+});
+
+test("Kling: canvas status follows audio measurement and upstream cuts without a forced resize",()=>{
+    const flag=n=>n.widgets.find(w=>w.k45status).label.startsWith("⚠");
+    const m=fixture();
+    set(m,"task_type","analyze");
+    m.inputs.push({name:"reference_audio",link:77,type:"AUDIO"});
+    refresh(m);
+    assert(flag(m));
+    set(m,"measure_audio",true);
+    assert(!flag(m));
+    const n=fixture(), text={name:"text",value:"2,5"};
+    set(n,"prompt","风停。");
+    set(n,"duration_seconds",8);
+    set(n,"shot_count",3);
+    n.inputs.push({name:"cut_times",link:20,type:"STRING"});
+    n.graph.links[20]={origin_id:11,origin_slot:0};
+    n.graph._nodes.push({id:11,comfyClass:"T8PromptText",inputs:[],widgets:[text]});
+    refresh(n);
+    assert(!flag(n));
+    n.size=[640,903];
+    text.value="4,2";
+    refresh(n);
+    assert(flag(n));
+    text.value="2 秒，5 秒";
+    refresh(n);
+    assert(!flag(n));
+    assert.deepEqual(n.size,[640,903]);
+});
+
+test("Kling: unresolved writers and linked model choices cannot claim an offline run or a dormant model",()=>{
+    const n=fixture(),p={id:17,type:"T8LLMProviderConfig",inputs:[{name:"provider",link:0}],
+        widgets:[{name:"provider",value:"Local Qwen"},{name:"local_model",value:"chosen.gguf"},{name:"local_mmproj",value:"vision.gguf"}]};
+    n.graph._nodes.push(p);
+    n.graph.links[5]={origin_id:17};
+    const pin=n.inputs.find(i=>i.name==="provider_config");
+    pin.link=5;
+    n.inputs.push({name:"reference_video",link:6});
+    set(n,"api_mode","T8 Offline");
+    assert.equal(summary(n).network,null);
+    assert.match(summary(n).media_inputs[0],/运行时确定/);
+    assert.match(summary(n).writer,/执行时确定/);
+    p.inputs=[{name:"local_model",link:0},{name:"local_mmproj",link:1}];
+    refresh(n);
+    assert.equal(summary(n).model,"");assert.equal(summary(n).projector,"");
+    assert(!summary(n).warnings.some(x=>x.includes("未找到本地")));
+    p.inputs=[];refresh(n);assert.equal(summary(n).model,"chosen.gguf");
+    pin.link=null;n.inputs.push({name:"api_mode",link:8});refresh(n);
+    assert.equal(summary(n).network,null);assert.match(summary(n).writer,/执行时确定/);
+});

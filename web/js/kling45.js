@@ -312,6 +312,7 @@ function install(node) {
     if (node.t8Kling45Installed) return;
     node.t8Kling45Installed = true;
     init(node);
+    node.t8RefreshWriter = () => refresh(node);
     const advanced = action(node,"高级设置 / Advanced", () => page(node, undefined, !isOpen(node)));
     advanced.k45advanced = true;
     const selector = node.addWidget("combo", "分组 / Section", SECTIONS[0], val => {

@@ -1,13 +1,12 @@
 // UI-only actions. They never form part of the workflow's positional widget list.
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { recoveryTarget } from "./completion_recovery_core.mjs";
 import { addCompletionRecoveryButton } from "./completion_recovery_ui.mjs";
-import { ensureAcrossGraphs, ensureWorkflowOwner } from "./h3_image_ui.mjs";
+import { ensureAcrossGraphs, ensureWorkflowOwner, writerPreview } from "./h3_image_ui.mjs";
 
 const ID = "HappyWanPromptEnhancerT8", STATE = "t8_happywan_widgets_v1";
 const OWNER = "t8_happywan_workflow_owner_v1";
-const history = new WeakMap(), busy = new WeakSet(), submitted = new WeakSet();
+const history = new WeakMap(), busy = new WeakSet();
 const widget = (n, k) => n.widgets?.find(w => w.name === k);
 const scalar = v => ["boolean", "number", "string"].includes(typeof v);
 const eligible = w => w?.name && w.type !== "button" && w.type !== "converted-widget:button"
@@ -28,6 +27,33 @@ function shareable(k,value){
 const BASIC = new Set(["prompt","task_type","target_model","duration_seconds","active_part","output_language",
     "director_profile","performance_mode","api_mode","local_model","local_mmproj","shot_count","total_chars","prompt_count"]);
 const layoutState=new WeakMap();
+const writerFields=new Set(["custom_model","openai_base_url","ai_workshop_model","local_model","local_mmproj"]);
+const pinName=i=>i.widget?.name || i.name;
+// Classic ignores advanced flags on sockets. Store the definitions once;
+// never splice node.inputs or remove a live, floating or auto-grow input.
+const optionSpecs=new WeakMap();
+const optionNames=new Set(["performance_director_config","character_performance_bible","storyboard_director_config",
+    "combat_camera_config","color_style_config","creator_style_config","speech_reference","visual_marker_config","api_key"]);
+function rememberOptions(n){
+    const specs=new Map();
+    for(const p of n.inputs||[])if(!p.widget && optionNames.has(p.name))
+        specs.set(p.name,{type:p.type,shape:p.shape,localized_name:p.localized_name||p.label});
+    optionSpecs.set(n,specs);
+}
+function syncOptions(n,advanced,cloud){
+    const specs=optionSpecs.get(n);
+    if(!specs?.size || !n.graph || !n.removeInput || !n.addInput)return;
+    const wants=k=>advanced || (k==="api_key" && cloud);
+    for(let i=n.inputs.length-1;i>=0;i--){
+        const p=n.inputs[i];
+        if(!specs.has(p.name)||p.widget||p.link!=null||wants(p.name))continue;
+        const floating=n.graph.floatingLinks?.values?.();
+        if(floating && Array.from(floating).some(l=>l.target_id===n.id && l.target_slot===i))continue;
+        n.removeInput(i);
+    }
+    for(const [name,{type,...options}] of specs)
+        if(wants(name) && !n.inputs.some(p=>p.name===name))n.addInput(name,type,options);
+}
 function labelMedia(n){
     const names={image:"参考图",video:"参考视频",audio:"参考音频"};
     for(const input of n.inputs||[]){
@@ -62,10 +88,19 @@ function syncPartSelector(n){
 function refreshLayout(n, force=false){
     labelMedia(n);
     syncPartSelector(n);
-    const advanced=Boolean(n.t8HappyWanAdvanced), local=String(widget(n,"api_mode")?.value).includes("GGUF");
-    const signature=JSON.stringify([advanced,local,(n.inputs||[]).filter(i=>i.link!=null).map(i=>i.name)]);
+    const advanced=Boolean(n.t8HappyWanAdvanced);
+    const {mode,shared}=writerPreview(n);
+    const local=mode.includes("GGUF");
+    const signature=JSON.stringify([advanced,mode,shared,(n.inputs||[]).filter(i=>i.link!=null).map(pinName)]);
     if(!force && signature===layoutState.get(n))return;
     layoutState.set(n,signature);
+    syncOptions(n,advanced,!local && !mode.includes("Strata"));
+    const provider=widget(n,"api_mode"), run=n.widgets?.find(w=>w.t8HappyRun);
+    if(provider)provider.label=shared?"共享优先，以下为备用 / Shared override":"写词渠道 / Writer";
+    if(run){
+        const kind=!mode?"渠道待定，可能计费":local?"本地 GGUF":mode.includes("Strata")?"Strata":"云端可能计费";
+        run.label="▶ 只运行提示词增强 / Enhance only · "+(shared?"共享 · ":"")+kind;
+    }
     for(const w of n.widgets||[]){
         if(w.type==="button" || !w.name || w.name.startsWith("recovery_") || w.name==="api_key")continue;
         if(w.serialize===false || w.options?.serialize===false)continue;
@@ -73,9 +108,13 @@ function refreshLayout(n, force=false){
         const nativeConverted=Object.hasOwn(w,"origType") && w.type?.startsWith("converted-widget");
         const inline=typeof n.updateComputedDisabled==="function";
         const legacyLength=w.name==="target_chars" && (!widget(n,"total_chars") || (w.value>0 && !widget(n,"total_chars").value));
-        const shouldShow=Boolean((advanced || legacyLength || BASIC.has(w.name) || (linked && inline)) &&
-            (!["local_model","local_mmproj"].includes(w.name) || local || advanced || linked)
-            && (!linked || inline) && !nativeConverted);
+        const directField=!shared && (local ? ["local_model","local_mmproj"].includes(w.name)
+            : mode.includes("OpenAI") ? ["openai_base_url","custom_model"].includes(w.name)
+            : mode.includes("工坊") && w.name==="ai_workshop_model");
+        const basic=writerFields.has(w.name)?directField:BASIC.has(w.name);
+        const shouldShow=Boolean((advanced || legacyLength || basic || (linked && inline)) &&
+            (!linked || inline) && !nativeConverted);
+        if((directField || legacyLength) && w.advanced)w.advanced=false;
         w.t8HappyWanOriginal ||= {type:nativeConverted?w.origType:w.type,compute:nativeConverted?w.origComputeSize:w.computeSize,display:w.element?.style?.display||""};
         if(!nativeConverted){
             // Vue Nodes renders converted-widget as a real socket even when
@@ -120,9 +159,28 @@ function safeMap(n, data) {
     // New workflows carry named state. Positional-only legacy inputs are left to Comfy.
     const saved = [data?.properties?.[STATE], data?.widgets_values_named].filter(
         value=>value && typeof value==="object" && !Array.isArray(value));
-    if (!saved.length && savedOrder.has(n) && Array.isArray(data?.widgets_values)){
+    let raw=data?.widgets_values;
+    if (!saved.length && savedOrder.has(n) && Array.isArray(raw)){
         const keys=savedOrder.get(n);
-        saved.push(Object.fromEntries(keys.map((key,i)=>[key,data.widgets_values[i]])));
+        // ComfyUI may group required numbers before optional combos. A
+        // legacy linked prompt can be omitted in either ordering. Require
+        // the full task/model + numeric pair before shifting anything.
+        if(keys[0]==="prompt" && keys.slice(1,5).every(k=>["duration_seconds","active_part","task_type","target_model"].includes(k))
+            && keys.length>=5){
+            const taskAt=i=>typeof raw[i]==="string" && ["happywan","happywan-prime"].includes(raw[i+1]) &&
+                (!Array.isArray(widget(n,"task_type").options?.values) || widget(n,"task_type").options.values.includes(raw[i]));
+            const numsAt=i=>Number.isInteger(raw[i]) && Number.isInteger(raw[i+1]);
+            const offset=data.inputs?.some(p=>pinName(p)==="prompt" && p.link!=null) &&
+                ((taskAt(0)&&numsAt(2)) || (numsAt(0)&&taskAt(2))) ? 0 : 1;
+            const numbersFirst=numsAt(offset) && taskAt(offset+2);
+            if(numbersFirst || (taskAt(offset)&&numsAt(offset+2))){
+                const names=numbersFirst ? ["duration_seconds","active_part","task_type","target_model"]
+                    : ["task_type","target_model","duration_seconds","active_part"];
+                const head=keys.slice(1,5).map(k=>raw[offset+names.indexOf(k)]);
+                raw=[offset ? raw[0] : "",...head,...raw.slice(offset+4)];
+            }
+        }
+        saved.push(Object.fromEntries(keys.map((key,i)=>[key,raw[i]])));
     }
     if (!saved.length) return null;
     const map = {};
@@ -134,8 +192,8 @@ function safeMap(n, data) {
         // A ComfyUI debug export redacts any name containing "token", even
         // this integer. Never feed the redaction string to the runtime.
         if(w.name==="local_max_tokens"){
-            const raw=data.widgets_values?.[savedOrder.get(n)?.indexOf(w.name)];
-            const value=[...saved.map(item=>item[w.name]),raw].find(v=>Number.isInteger(v) && v>=256 && v<=61440);
+            const fallback=raw?.[savedOrder.get(n)?.indexOf(w.name)];
+            const value=[...saved.map(item=>item[w.name]),fallback].find(v=>Number.isInteger(v) && v>=256 && v<=61440);
             map[w.name]=value ?? 2048;
             continue;
         }
@@ -176,7 +234,7 @@ function drawLinkedText(n,ctx){
 }
 
 function preflight(node) {
-    const connections=(node.inputs || []).filter(i=>i.link!=null).map(i=>i.name), linked=new Set(connections);
+    const connections=(node.inputs || []).filter(i=>i.link!=null).map(pinName), linked=new Set(connections);
     const task=widget(node,"task_type")?.value, duration=widget(node,"duration_seconds")?.value;
     const part=widget(node,"active_part")?.value, errors=[],notices=[];
     const first=linked.has("first_frame"),last=linked.has("last_frame"),source=linked.has("source_video");
@@ -194,6 +252,10 @@ function preflight(node) {
         if(task==="remix"&&!source&&!refs.length)errors.push("混剪需要原视频或参考素材 / Remix needs source media");
         if(task==="bridge"&&!refs.some(k=>k.startsWith("reference_videos.")))errors.push("桥接还需要第二段参考视频 / Bridge also needs a second video");
         if(String(task).startsWith("extend_")&&refs.length)errors.push("延长只接原视频，不接普通参考 / Extension uses a single source video");
+        const textOnly=task==="text" || (task==="auto" && !actualFrames && !refs.length && !source);
+        if((textOnly || ["remix","bridge","extend_forward","extend_backward","extend_both"].includes(task))
+            && widget(node,"prompt") && !linked.has("prompt") && !String(widget(node,"prompt").value || "").trim())
+            errors.push("请填写创意或任务说明 / Add a brief");
         if(task==="edit"&&!linked.has("prompt")){
             const brief=String(widget(node,"prompt")?.value || "").trim();
             if(!brief || /^(?:(?:不改|不编辑|无需修改|不做任何修改|什么都不改|保持原样|原样不动)|(?:no (?:edit|changes?)|do not (?:edit|change anything)|keep (?:it|everything) unchanged))[。.!！\s]*$/i.test(brief))
@@ -215,7 +277,9 @@ function preflight(node) {
         }
     }
     const dynamic=connections.filter(k=>!["source_video","first_frame","last_frame"].includes(k)&&!k.startsWith("reference_"));
-    return {current_task:linked.has("task_type")?null:task,current_duration:linked.has("duration_seconds")?null:duration,
+    const writer=writerPreview(node);
+    if(!writer.mode)notices.push("写词渠道执行时确定，可能计费。请核对上游配置和素材授权。");
+    return {writing_provider:writer.label,shared_provider:writer.shared,current_task:linked.has("task_type")?null:task,current_duration:linked.has("duration_seconds")?null:duration,
         current_part:linked.has("active_part")?null:part,connected:connections,errors,notices,runtime_checks:dynamic,
         note:"静态检查仅核对当前接线与字面值，未运行模型、未检测媒体内容。外接设置/提示词需运行时校验；设置与素材不会自动传给视频节点。"};
 }
@@ -230,11 +294,7 @@ function button(node, label, fn) {
 
 // Use just a directly connected Show Text sink. A full queue, paid partner
 // node, rerouted arbitrary sink, or an ambiguous nested graph is never a fallback.
-async function queueText(node) {
-    const graph = node.graph;
-    if (!graph || graph !== (app.rootGraph || app.graph)) throw Error("请在主画布使用单节点预览；不会运行整个工作流。");
-    if (node.mode !== 0 && node.mode != null) throw Error("请先启用 HappyWan 增强节点。");
-    if (busy.has(node)) throw Error("正在提交当前预览，请稍候。");
+function previewTargets(node,graph) {
     const linkAt = id => graph.links?.get?.(id) || graph.links?.[id];
     // Prevent partial queue from pulling an unexpected upstream partner inference.
     const seen=new Set(), todo=[node];
@@ -242,12 +302,17 @@ async function queueText(node) {
         const n=todo.pop(); if(!n || seen.has(n)) continue; seen.add(n);
         if(n!==node && (n.subgraph || n.constructor?.nodeData?.api_node || n.constructor?.nodeData?.is_api_node ||
            /(?:Api|API)$/.test(n.comfyClass || n.type || ""))) throw Error("上游包含外部生成节点或子图。请先保存素材并用加载节点输入，避免单独写词触发其他推理。");
-        for(const port of n.inputs || []) if(port.link!=null) todo.push(graph.getNodeById(linkAt(port.link)?.origin_id));
+        for(const port of n.inputs || []) if(port.link!=null){
+            const source=graph.getNodeById(linkAt(port.link)?.origin_id);
+            if(!source)throw Error("上游接线已断开，请重新连接。");
+            todo.push(source);
+        }
     }
     let sink;
     for(const id of node.outputs?.[0]?.links || []) {
         const link=linkAt(id), target=graph.getNodeById(link?.target_id);
-        if((target?.comfyClass || target?.type)==="T8ShowText" && !target.mode && target.inputs?.[link.target_slot]?.name==="text") {sink=target;break;}
+        if(!link || !target)throw Error("输出接线已断开，请重新连接。");
+        if((target.comfyClass || target.type)==="T8ShowText" && !target.mode && target.inputs?.[link.target_slot]?.name==="text") {sink=target;break;}
     }
     if(!sink) {
         sink=globalThis.LiteGraph?.createNode?.("T8ShowText");
@@ -267,28 +332,66 @@ async function queueText(node) {
         const l=linkAt(id), s=graph.getNodeById(l?.target_id);
         if((s?.comfyClass || s?.type)==="T8ShowText" && !s.mode && s.inputs?.[l.target_slot]?.name==="text")targets.add(String(s.id));
     }
+    return [...targets];
+}
+
+// The first click after a reload can collide with a pending job started by
+// the main Run button. Inspect the live queue before mutating the graph.
+async function checkQueue(slot){
+    const response=await api.fetchApi("/queue",{cache:"no-store",signal:globalThis.AbortSignal?.timeout?.(3500)});
+    if(!response.ok)throw Error("无法确认上次写词是否完成，不会重复提交。");
+    const status=await response.json();
+    if(!Array.isArray(status?.queue_running)||!Array.isArray(status?.queue_pending))throw Error("无法确认队列状态。");
+    for(const row of [...status.queue_running,...status.queue_pending]){
+        if(!Array.isArray(row)||!row[2] || typeof row[2]!=="object")throw Error("无法核对任务来源。");
+        if(Object.values(row[2]).some(r=>r?.class_type===ID && r.inputs?.recovery_slot===slot))
+            throw Error("此节点已有排队或运行的写词任务。为避免重复请求，请等待完成。");
+    }
+}
+
+// An asynchronous queue read must not retarget an action to a different
+// provider or newly wired branch. Ignore harmless moves and layout updates.
+function previewRoute(node){
+    const {mode,shared}=writerPreview(node);
+    return JSON.stringify([mode,shared,
+        (node.inputs||[]).filter(p=>p.link!=null).map(p=>[pinName(p),p.link]),
+        (node.outputs||[]).map(p=>p.links||[])]);
+}
+
+async function queueText(node,action="normal"){
+    const graph=node.graph;
+    if(!graph || graph!==(app.rootGraph || app.graph))throw Error("请在主画布使用单节点预览；不会运行整个工作流。");
+    if(node.mode)throw Error("请先启用 HappyWan 增强节点。");
+    if(busy.has(node))throw Error("正在提交当前预览，请稍候。");
     busy.add(node);
-    try {
-        if(submitted.has(node)){
-            const slot=widget(node,"recovery_slot")?.value;
-            if(!slot)throw Error("无法核对上次任务所属节点；请等待队列完成。");
-            const response=await api.fetchApi("/queue",{cache:"no-store",signal:globalThis.AbortSignal?.timeout?.(3500)});
-            if(!response.ok)throw Error("无法确认上次写词是否完成，不会重复提交。");
-            const status=await response.json();
-            if(!Array.isArray(status.queue_running)||!Array.isArray(status.queue_pending))throw Error("无法确认队列状态。");
-            for(const row of [...status.queue_running,...status.queue_pending]){
-                if(!Array.isArray(row)||!row[2] || typeof row[2]!=="object")throw Error("无法核对任务来源。");
-                if(Object.values(row[2]).some(r=>r?.class_type===ID && r.inputs?.recovery_slot===slot))
-                    throw Error("此节点已有排队或运行的写词任务。为避免重复请求，请等待完成。");
-            }
+    try{
+        node.t8EnsureRecoverySlot?.();
+        const slot=widget(node,"recovery_slot")?.value, control=widget(node,"recovery_action");
+        const part=widget(node,"active_part")?.value, expected=action==="select_part"?"normal":action;
+        if(!slot || !control || control.value!==expected)throw Error("恢复槽未就绪或正在恢复，请稍后重试。");
+        const route=previewRoute(node);
+        if(action==="select_part"){
+            const resp=await api.fetchApi("/t8-prompt-enhancer/completion-recovery/"+ID+"/"+encodeURIComponent(slot),
+                {cache:"no-store",headers:{Accept:"application/json"},signal:globalThis.AbortSignal?.timeout?.(4000)});
+            if(!resp.ok || !(await resp.json()).recoverable)throw Error("没有可切换的完整缓存，请先运行增强。");
         }
-        const queued=await app.queuePrompt(0,1,[...targets]);if(queued!==false)submitted.add(node);
+        await checkQueue(slot);
+        if(node.mode || node.graph!==graph || graph!==(app.rootGraph || app.graph) || graph.getNodeById(node.id)!==node ||
+            widget(node,"recovery_slot")?.value!==slot || widget(node,"recovery_action")!==control ||
+            control.value!==expected || widget(node,"active_part")?.value!==part || previewRoute(node)!==route)
+            throw Error("工作流或段号已更改，请重试。");
+        const targets=previewTargets(node,graph);
+        if(action==="select_part")control.value=action;
+        try{return await app.queuePrompt(0,1,targets);}
+        finally{if(action==="select_part")control.value="normal";}
     } finally{busy.delete(node);}
 }
 
 function install(n) {
     if(n.t8HappyWanUI)return;
     n.t8HappyWanUI=true;
+    n.t8RefreshWriter=()=>refreshLayout(n);
+    rememberOptions(n);
     arrangeControls(n);
     labelMedia(n);
     button(n,"高级设置 / Advanced",()=>{
@@ -296,7 +399,7 @@ function install(n) {
         if("showAdvanced" in n)n.showAdvanced=n.t8HappyWanAdvanced;
         refreshLayout(n,true);
     });
-    button(n,"▶ 只运行提示词增强 / Enhance only",()=>queueText(n));
+    button(n,"▶ 只运行提示词增强 / Enhance only",()=>queueText(n)).t8HappyRun=true;
     button(n,"预览上次输出 / Last prompt",()=>openText("上次返回的提示词 / Last result",history.get(n)?.prompt || "尚无本次画布的运行结果。"));
     button(n,"复制上次正文 / Copy last prompt",async()=>{
         const text=history.get(n)?.prompt; if(!text)throw Error("请先运行增强节点。");
@@ -308,20 +411,12 @@ function install(n) {
         openText("当前画布接线 / 上次执行诊断",JSON.stringify({...preflight(n),
             last_execution:prior || null},null,2));
     });
-    const recovery=addCompletionRecoveryButton(n,ID,{queuePrompt:()=>queueText(n)});
-    if(recovery){recovery.label=recovery.name="恢复上次结果 / Restore last";recovery.serialize=false;}
-    button(n,"从上次结果切换段 / Select cached part",async()=>{
-        n.t8EnsureRecoverySlot?.();
-        const current=()=>recoveryTarget(n,app.rootGraph || app.graph,widget(n,"recovery_slot")?.value);
-        const {slot}=current(), action=widget(n,"recovery_action");
-        if(!slot || !action) throw Error("恢复槽未就绪。");
-        const resp=await api.fetchApi(`/t8-prompt-enhancer/completion-recovery/${encodeURIComponent(ID)}/${encodeURIComponent(slot)}`,
-            {cache:"no-store",headers:{Accept:"application/json"}});
-        if(!resp.ok || !(await resp.json()).recoverable)throw Error("没有可切换的完整缓存，请先运行增强。");
-        if(current().slot!==slot || widget(n,"recovery_action")!==action)throw Error("工作流已更改，请重试。");
-        action.value="select_part";
-        try{await queueText(n);}finally{action.value="normal";}
+    const recovery=addCompletionRecoveryButton(n,ID,{
+        beforeQueue:()=>{if(busy.has(n))throw Error("正在提交预览，请稍候。");},
+        queuePrompt:()=>queueText(n,"restore_last")
     });
+    if(recovery){recovery.label=recovery.name="恢复上次结果 / Restore last";recovery.serialize=false;}
+    button(n,"从上次结果切换段 / Select cached part",()=>queueText(n,"select_part"));
     const ensure=n.t8EnsureRecoverySlot;
     n.t8EnsureRecoverySlot=()=>{ensure?.(); const g=app.rootGraph || app.graph;ensureWorkflowOwner(n,g,OWNER);ensureAcrossGraphs(n,g);};
     for(const name of ["duration_seconds","prompt_count","task_type","active_part","total_chars"]){

@@ -9,7 +9,7 @@ const IDS = new Set(["MiniMaxH3PromptEnhancerT8", "Seedance20PromptEnhancerT8", 
 const GRAPH_OBSERVER = Symbol("t8StrataGraphObserver");
 // A provider and its H3 consumer may sit on opposite sides of a wrapper.
 // Keep other extensions' existing same-graph notifications unchanged.
-function refreshConsumers(graph) {
+function refreshConsumers(graph, writerOnly = false) {
     if (!graph) return;
     const pending = [graph.rootGraph || graph], seen = new Set();
     while (pending.length) {
@@ -20,10 +20,12 @@ function refreshConsumers(graph) {
         for (const item of scope._nodes || []) {
             if (item.subgraph) pending.push(item.subgraph);
             if (item.t8StrataRemoved || item.t8H3ImageRemoved) continue;
+            item.t8RefreshWriter?.();
+            if (writerOnly) continue;
             if (scope === graph || item.t8UpdateApiMode || item.t8H3ImageRefresh) item.t8RefreshStrata?.();
         }
     }
-    if (!seen.has(graph)) {
+    if (!writerOnly && !seen.has(graph)) {
         for (const item of graph._nodes || []) if (!item.t8StrataRemoved && !item.t8H3ImageRemoved) item.t8RefreshStrata?.();
     }
 }
@@ -88,6 +90,16 @@ function install(node) {
     node.t8StrataNoticeWidget = notice;
     node.t8RefreshStrata = () => refresh(node);
     for (const widget of node.widgets || []) {
+        // Vue does not call consumers' foreground draw hooks. Forward
+        // model and projector changes without running other Strata actions.
+        if ((node.comfyClass || node.type)==="T8LLMProviderConfig" && ["local_model","local_mmproj"].includes(widget.name)) {
+            const change = widget.callback;
+            widget.callback = function () {
+                const result = change?.apply(this, arguments);
+                requestAnimationFrame(() => { if (!node.t8StrataRemoved) refreshConsumers(node.graph, true); });
+                return result;
+            };
+        }
         if (!["api_mode", "provider"].includes(widget.name)) continue;
         const old = widget.callback;
         let pending = false;

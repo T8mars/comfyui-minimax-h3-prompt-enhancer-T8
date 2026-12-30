@@ -26,6 +26,36 @@ def plan(**args):
 
 
 class TestClock(unittest.TestCase):
+    def test_analysis_describes_source_not_delivery(self):
+        for prompt in ("分析60秒短片中150个镜头的镜头语言", "分析150个镜头的剪辑。"):
+            t = plan(prompt=prompt, task_type="analyze", original_prompt="飞鸟掠过水面。")
+            self.assertEqual(t["brief"], prompt)
+            self.assertNotIn("assumed_10_seconds", t["warnings"])
+            self.assertEqual(t["operation"], "analyze")
+            with self.assertRaises(ValueError):
+                plan(prompt=prompt)
+
+    def test_negative_and_fullwidth_hints_preserve_the_source(self):
+        for text in ("不拍15秒，改成8秒，三个镜头。",
+                     "Not a 60 second film, make it 8 seconds, 3 shots.",
+                     "８秒，３个镜头。她说“４５秒，６０镜”。"):
+            t = plan(prompt=text)
+            self.assertEqual(t["brief"], text)
+            self.assertEqual((t["total"], len(t["parts"][0]["shots"])), (8, 3))
+        t = plan(prompt="０–３秒：列车进站。\n３–８秒：站台牌写着Ａ３４。")
+        self.assertEqual(t["script"], ["列车进站。", "站台牌写着Ａ３４。"])
+        self.assertEqual(t["total"], 8)
+
+    def test_cut_tokenization_matches_automatic_and_fixed_shots(self):
+        for count in (0, 3):
+            for raw in ("0 秒，2 秒；00:05.5 s，8 秒", "２ 秒，００：０５．５ 秒", "2 5.5", "2 seconds 5.5 秒钟"):
+                t = plan(duration_seconds=8, cut_times=raw, shot_count=count)
+                self.assertEqual([s["delivery"] for s in t["parts"][0]["shots"]],
+                                 [[0, 2], [2, 5.5], [5.5, 8]])
+        for raw, count in ((",,；", 1), ("2,2.0000001", 0), ("2,1", 3), ("00:60", 0), ("1 秒,5 秒", 2)):
+            with self.assertRaises(ValueError):
+                plan(duration_seconds=8, cut_times=raw, shot_count=count)
+
     def test_automatic_plan_ignores_instructions_inside_quotes_ranges_and_negations(self):
         for text, expected in (
             ("女人跳KPOP，45秒视频，60个镜头", (45, 60, "mv")),
@@ -366,6 +396,13 @@ class TestClock(unittest.TestCase):
         self.assertEqual(director._beat_notes(single, single["parts"][0]), [])
         t = plan(prompt="他说‘桌下’，不许向左。")
         self.assertEqual(out._continuity_pins(t, "他说‘桌下’。"), [])
+
+    def test_temporal_phrases_and_camera_moves_are_not_spatial_repair_targets(self):
+        t = plan(prompt="上车前看表，下车后收伞。开门后放下书包，关窗前喝水。纸船出桥后，镜头前推，镜头后拉。")
+        self.assertEqual(out._continuity_pins(t, "画面缓缓推进。"), [])
+        t = plan(prompt="车后停着自行车，桥后有小屋，左手指向窗前。")
+        self.assertEqual(out._continuity_pins(t, "车后有自行车。"), ["桥后", "左手", "窗前"])
+        self.assertEqual(out._continuity_pins(plan(prompt="看向拉门后方的小窗。"), ""), ["门后"])
 
     def test_segment_scope_ignores_quoted_labels(self):
         t = plan(prompt="走到后台。第一段：推门，说‘铃响，第二段在后面’。第二段：跨过门槛。",

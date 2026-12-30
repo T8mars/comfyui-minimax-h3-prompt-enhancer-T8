@@ -292,6 +292,10 @@ def clock(delivery, channel, keep, start_override=-1):
                 audio_retime=False, review_sync=(keep == "both" and gap > 0))
 
 
+# One-to-one conversion keeps offsets into original scripts and dialogue intact.
+_NUMERIC_WIDTH = str.maketrans("０１２３４５６７８９．：", "0123456789.:")
+
+
 def _parse_seconds(value):
     parts = re.sub(r"(?:秒钟?|s(?:ec(?:ond)?s?)?)$", "", value.strip().lower()).strip().split(":")
     if len(parts) > 2 or not re.fullmatch(r"\d+(?:\.\d+)?", parts[-1]):
@@ -313,7 +317,7 @@ _PREFIX = re.compile(r"^[ \t]*(?:[-•*]\s*)?(?:\d{1,3}(?:\.\s+|[、)）]\s*))?(
 
 def line_stamp(line):
     """A time range must lead a shot. Scores, dialogue and numbers within actions are not timestamps."""
-    region = line[:80]
+    region = line[:80].translate(_NUMERIC_WIDTH)
     stamp = _INTERVAL.search(region)
     if not stamp or not _PREFIX.fullmatch(region[:stamp.start()]):
         return None
@@ -467,12 +471,22 @@ def _beat_cuts(v, plain, points, elapsed):
     return points, {"status": "kept_original_timing"}
 
 
+def _cut_marks(custom):
+    # A space before a unit belongs to that time; a space between numbers
+    # still separates cuts. Use the same parser for automatic and fixed counts.
+    text = re.sub(r"(?<=\d)[ \t　]+(?=秒|s)", "", custom.translate(_NUMERIC_WIDTH), flags=re.I)
+    marks = [_parse_seconds(x) for x in re.split(r"[,，;；\s]+", text) if x]
+    if not marks:
+        raise ValueError("请提供有效切点。")
+    return marks
+
+
 def _schedule(timing, count, custom, *, controls=None, plain="", elapsed=ZERO):
     duration = D(str(timing["delivery_seconds"]))
     left, right = map(lambda x: D(str(x)), timing["keep_window"])
     if custom:
-        points = [_parse_seconds(x) for x in re.split(r"[,，;；\s]+", custom.strip()) if x]
-        if not points or points[0] != 0:
+        points = _cut_marks(custom)
+        if points[0] != 0:
             points.insert(0, ZERO)
         if points[-1] != duration:
             points.append(duration)
@@ -593,11 +607,13 @@ def _hint_duration(text):
     for m in re.finditer(rf"(?<![\d.])({_NUM})\s*(?:秒|-?\s*s(?:ec(?:ond)?s?)?(?![a-z]))", text, re.I):
         prev, after = text[max(0, m.start()-26):m.start()].strip(), text[m.end():m.end()+10].strip()
         value = _quantity(m[1])
+        if _REJECTED.search(prev):
+            continue
         if re.search(r"(?:总长|片长|[总全]时长|全片|共计?|时长|duration|runtime|total)\s*(?:为|是|约|[:：=])?$", prev, re.I):
             return number(value, 1, 3600, "duration")
         if m.start() in inserts:
             continue
-        if re.search(r"(?:[第前后每到至:：\-–—~～]|最后|先等|等|停|停留|停顿|等待|延迟|持续|不要|不需|不是|只剩|倒计时|保留|静止|定格|每镜|倒数|保持|(?:\bat|\bafter|\bfor|\blast|\bfirst|\bhold|\buntil|\bper))$", prev, re.I):
+        if re.search(r"(?:[第前后每到至:：\-–—~～]|最后|先等|等|停|停留|停顿|等待|延迟|持续|只剩|倒计时|保留|静止|定格|每镜|倒数|保持|(?:\bat|\bafter|\bfor|\blast|\bfirst|\bhold|\buntil|\bper))$", prev, re.I):
             continue
         if re.match(r"(?i)(?:后|前|时|内|处|再|至|到|钟?[的地]?停|钟?[的地]?静止|[-~–—～]|later\b|into\b|remaining\b|each\b)", after):
             continue
@@ -650,15 +666,18 @@ def prepare(v):
     revision = _revision(v) if op == "revise" else None
     explicit = number(v.get("duration_seconds", 0), 0, 3600, "duration_seconds")
     locked = _protected(v, brief, plain, revision, warnings)
-    script = _script_table(brief) if not revision and op != "analyze" and not broken else []
-    inferred = script[-1][1] if script else _hint_duration(plain) if not revision else ZERO
+    # Analysis questions describe the source, not a new video's length or shot budget.
+    infer = not revision and op != "analyze"
+    hints = plain.translate(_NUMERIC_WIDTH) if infer else ""
+    script = _script_table(brief) if infer and not broken else []
+    inferred = script[-1][1] if script else _hint_duration(hints)
     if revision and revision["total"]:
         if explicit and explicit != revision["total"]:
             raise ValueError("局改不能改变原稿总长 / Keep the script duration.")
         explicit = revision["total"]
     if explicit and inferred and explicit != inferred:
         warnings.append("duration_control_overrides_brief")
-    if not explicit and not inferred:
+    if not explicit and not inferred and op != "analyze":
         warnings.append("assumed_10_seconds")
     total = explicit or inferred or D(10)
     if not 1 <= total <= 3600:
@@ -672,7 +691,7 @@ def prepare(v):
     if count > 1 and (v.get("cut_times") or "").strip():
         raise ValueError("精确切点仅作用于单条，请按段分别提供。")
     shots = number(v.get("shot_count", 0), 0, 120, "shot_count", integer=True)
-    inferred_shots = len(script) or (_count_brief(plain) if not revision else 0)
+    inferred_shots = len(script) or _count_brief(hints)
     if inferred_shots > 120 and not shots:
         raise ValueError("单段最多 120 镜；请明确分段。")
     if shots and inferred_shots and shots != inferred_shots:
@@ -689,9 +708,7 @@ def prepare(v):
         custom = ",".join(str(seconds(row[1])) for row in script[:-1])
     shots = shots or inferred_shots
     if custom and not shots:
-        marks = [_parse_seconds(x) for x in re.split(r"[,，;；\s]+", custom) if x]
-        if not marks:
-            raise ValueError("请提供有效切点。")
+        marks = _cut_marks(custom)
         shots = len(marks)+1-int(marks[0] == 0)-int(marks[-1] == total)
         if not 1 <= shots <= 120:
             raise ValueError("Invalid cut count.")
@@ -700,7 +717,7 @@ def prepare(v):
     if (not custom and count == 1 and shots == 3 and (explicit or inferred) and not broken
             and not revision and op not in {"analyze", "reconstruct"}
             and not any(_positive(plain+"\n"+unquoted(v.get("beat_notes") or "")[0], _CUT_TO_BEAT))):
-        custom = _cutaway_times(plain, total)
+        custom = _cutaway_times(hints, total)
     if revision and shots and revision["all_count"] is None:
         warnings.append("excerpt_preserves_unknown_shot_count")
     if revision and (custom or (shots and revision["all_count"] is not None and shots != revision["all_count"])):
@@ -709,7 +726,7 @@ def prepare(v):
         warnings.append("free_crop_may_discard_keyframes")
     active = number(v.get("active_part", 1) if count > 1 else 1, 1, count, "active_part", integer=True)
     chars = number(v.get("total_chars", 0), 0, 100000, "total_chars", integer=True)
-    if profile == "auto" and any(_positive(plain, _MUSIC_VIDEO)):
+    if profile == "auto" and op != "analyze" and any(_positive(plain, _MUSIC_VIDEO)):
         profile = "mv"
     parts, elapsed = [], ZERO
     for i, length in enumerate(_part_lengths(total, count)):

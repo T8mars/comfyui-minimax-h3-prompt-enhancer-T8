@@ -342,6 +342,16 @@ def _continuity_pins(task, text):
         for match in re.finditer(
                 r"[左右][手脚]|(?:门|窗|桌|台|墙|床|椅|车|桥|屋|树|柜|水|屏幕|山|路|镜头)[内外前后上下旁边]|向[左右]", clause):
             word = match[0]
+            # In 出桥后 / 上车前 the noun is part of a verb phrase. Do not
+            # ask a repair pass to invent a position or rewrite a camera move.
+            if word.endswith(("前", "后")):
+                tail = clause[match.end():]
+                if (re.search(r"(?:[出进上下过]桥|[上下乘坐]车|[开关推拉进出]门|[开关]窗)[前后]$",
+                              clause[max(0, match.start()-1):match.end()])
+                        and not re.match(r"[方面侧边排座轮盖]", tail)):
+                    continue
+                if word.startswith("镜头") and re.match(r"[推拉移退进]", tail):
+                    continue
             # A paraphrase can be correct. Only flag for review or an expressly enabled repair.
             if word not in cleaned and word not in result:
                 result.append(word)
