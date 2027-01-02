@@ -1030,7 +1030,7 @@
   },
   "Kling45PromptEnhancerT8": {
     "display_name": "可灵 4.5 提示词增强器（T8）",
-    "description": "用 T8star 导演方法增强可灵提示词、规划镜头和局部返修。不生成视频。",
+    "description": "增强可灵 4.5 提示词、创作整片故事、逐镜分段或局部返修。不生成视频或音频。",
     "inputs": {
       "prompt": {
         "name": "创意 / 剧本 / 修改要求"
@@ -1063,21 +1063,22 @@
       },
       "duration_seconds": {
         "name": "交付秒数（0 自动）",
-        "tooltip": "交付时长。0 从创意读取，无明确时长按 10 秒。超过 45 秒先切换到 segments。"
+        "tooltip": "全片交付时长。0 读取原稿；未指定时 story 按 90 秒，其他模式按 10 秒。超过 45 秒选 segments 或 story。"
       },
       "shot_count": {
         "name": "镜头数 SHOTS（0 自动）",
-        "tooltip": "1 为一镜到底。segments 下为每条镜数，与提示词条数和导出序号无关。"
+        "tooltip": "1 为一镜到底。segments 和 story 下指定每条的镜头数。时间稿用 0 保留每行一镜。"
       },
       "total_chars": {
         "name": "总目标字数（0 自动）"
       },
       "split_mode": {
         "name": "输出方式",
-        "tooltip": "single 只写一条。segments 输出多段计划，由当前段号选择正文。"
+        "tooltip": "single 单条；segments 常规分段；story 长故事，先规划整片，再按因果逐段分镜。已给时间稿或事件表可跳过策划。"
       },
       "prompt_count": {
-        "name": "提示词条数（0 自动分段）"
+        "name": "提示词条数（0 自动分段）",
+        "tooltip": "提示词条数，不是镜头数。story 设 0 时优先原稿分界；未分段的创意约每 30 秒一条，每条最多 45 秒。"
       },
       "active_part": {
         "name": "当前输出段号（非镜数）"
@@ -1166,7 +1167,8 @@
         "name": "本地测音频起音（不发送原始音频）"
       },
       "cut_times": {
-        "name": "交付切点（秒，用逗号分隔）"
+        "name": "交付切点（秒，用逗号分隔）",
+        "tooltip": "single 填镜头切点；story 填全片分段点，例如 90 秒填 26,59 分成三条。留空自动规划。"
       },
       "system_prompt": {
         "name": "附加系统提示词"
@@ -1185,7 +1187,7 @@
         "tooltip": "auto 优先校验本机授权资料；builtin 内置规则；verified 检查本机资料。私有章节不发送云端。"
       },
       "chapter": {
-        "name": "导演章节（可选 X02–X522）"
+        "name": "导演章节（可选 X02–X852）"
       },
       "rewrite_mode": {
         "name": "改写力度"

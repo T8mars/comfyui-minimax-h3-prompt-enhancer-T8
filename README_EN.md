@@ -11,16 +11,18 @@ Explicit backend proxy settings and `NO_PROXY` are respected; hosts without prox
 
 Find **Kling 4.5**, enter a brief, set delivered seconds and shots, select a writer and click **Enhance only**. Connect the first output to T8 Show Text. This is a writer, not a video submission node.
 
-The optional local **v1.89.0** director pack (X02–X852) adds guidance for elapsed time across cuts, reactions and cumulative impacts. Private material is not bundled. [Install, upgrade or restore](docs/kling45.md)
+The existing node supports **Motion Director v1.91.0** (X02–X852) and **Story Director v1.0.0**. Private material is not bundled. [Install, upgrade or restore](docs/kling45.md)
+
+- **Long form:** set **Output grouping → `story`**. A synopsis gets an event plan before the scene prompts; an existing timed script or event sheet skips planning. Inspect both clocks, copy each prompt, save or reopen the plan and check shooting or audio notes locally. No video or voice jobs.
 
 - Keyframes define endpoints. References are 1–9 simultaneous image roles. Use sampled footage for analysis and local audio for rhythm. The Kling destination is independent of the writing provider.
-- Seconds, shots and the total character target stay visible. With seconds and shots set to 0 and direction on Auto, “K-pop dance, 45 seconds, 60 shots” plans a single 60-shot MV prompt. Select segments for plans over 45 seconds.
+- Seconds, shots and the total character target stay visible. With seconds and shots set to 0 and direction on Auto, “K-pop dance, 45 seconds, 60 shots” plans a single 60-shot MV prompt. Choose `segments` or `story` for plans over 45 seconds.
 - **Inspect** shows the current plan and attached references. Recheck image roles after disconnecting a reference in the middle. Switching output segments or restoring an earlier draft reads cached writing, not the new inputs.
 - Local GGUF is the default; model and projector follow the writer. Public installs use built-in direction. Verified private references stay local. Cloud writing may cost money; visual transfers and multi-call work require explicit choices. Verify bindings before generation.
 
 [Guide and local pack](docs/kling45.md) · [Node help](web/js/docs/Kling45PromptEnhancerT8/en.md)
 
-**Native workflows:** [Continuous](example_workflows/kling45_text_example.json) · [Keyframes](example_workflows/kling45_frames_example.json) · [Two references](example_workflows/kling45_reference_example.json) · [45s / 6 shots](example_workflows/kling45_laundry45_example.json) · [45s / 60-shot MV](example_workflows/kling45_mv60_example.json) · [4–6s revision](example_workflows/kling45_revise_example.json) · [60s split](example_workflows/kling45_segments_example.json)
+**Native workflows:** [Continuous](example_workflows/kling45_text_example.json) · [Keyframes](example_workflows/kling45_frames_example.json) · [Two references](example_workflows/kling45_reference_example.json) · [45s / 6 shots](example_workflows/kling45_laundry45_example.json) · [45s / 60-shot MV](example_workflows/kling45_mv60_example.json) · [4–6s revision](example_workflows/kling45_revise_example.json) · [60s split](example_workflows/kling45_segments_example.json) · [70 s timed script (offline)](example_workflows/kling45_story_example.json) · [90 s long story (GGUF)](example_workflows/kling45_longstory_example.json)
 
 ## Updated: concrete H3 color and creator execution with ordinary On (1.40.0)
 

@@ -13,13 +13,23 @@ Under **Advanced → Director**, leave the chapter blank for automatic selection
 
 ## Duration, shots and prompts
 
-Duration 0 reads the brief or assumes 10 seconds. Shots 0 is automatic, 1 is continuous. A 45-second six-shot plan is **one** prompt. For 60 shots, set the control explicitly and describe the progression. Give the writer time for multiple blocks. The character target covers all prompts, not tokens, and is not a hard truncation point.
+Outside story mode, duration 0 reads the brief or assumes 10 seconds. Shots 0 is automatic, 1 is continuous. A 45-second six-shot plan is **one** prompt. For 60 shots, set the control explicitly and describe the progression. Give the writer time for multiple blocks. The character target covers all prompts, not tokens, and is not a hard truncation point.
 
-Above 45 seconds select segments explicitly. The shot count then applies per prompt; selected prompt is one-based. Select cached part reads a previous completed plan. Short deliveries have separate generation and delivery times: free crop, preserve first, preserve last, or retime picture to keep both ends. No automatic audio retiming.
+Above 45 seconds select `segments` or `story` explicitly. The shot count then applies per prompt; selected prompt is one-based. Select cached part reads a previous completed plan. Short deliveries have separate generation and delivery times: free crop, preserve first, preserve last, or retime picture to keep both ends. No automatic audio retiming.
 
 For a timed script, paste one shot per line, for example `0–2s: The door opens.` followed by `2–7s: A bicycle rolls inside.`. Set duration and shots to 0 and leave cut points blank. Contiguous times starting at zero supply the duration and cuts. Explicit controls take priority. Dialogue is not a duration or an instruction to show text. Enter critical phrases verbatim, one per line, and specify when a line itself should be changed.
 
 Read `report_json.warnings` for placement, repeated dialogue, unchanged edits or repeated handoffs. In analysis, measured sample intervals are not verified cuts. Model timing claims are kept separate from measured evidence. Check mode makes no corrective call; repair mode may add one writing request for the whole run.
+
+## Story and film workspace
+
+Choose **Output grouping → story** for a causal multi-part film. This is opt-in: single clips, music videos and revisions keep their regular modes.
+
+- Example: 90 seconds, 3 prompts, 4 shots per prompt = **12 shots**. Duration means the entire runtime (90 s if unspecified), not each part. Limit: 3600 s, 100 parts of 1–45 s. In **Advanced → Framing & cuts**, `26,59` splits 90 s into 26 / 33 / 31 s.
+- A synopsis needs a local or cloud writer. `Part 1: …` headings, one timed shot per line starting at zero or an event sheet skip planning. Keep a timed script's shot count at 0. Offline formats only. For shared identities, use references rather than repeating keyframes.
+- Each planning batch inherits the previous exit state. Use “End on: …” to specify the last visible action. Check mode only flags possible drift. In repair mode a missing ending may be restored from same-language wording on a multi-shot final part; review the transition and sound.
+- **Enhance only → Story / Inspect** opens the events, two-clock storyboard, standalone prompts, sound and local checklist tabs. Jump from an event to its part; the storyboard and prompt viewer keep the same browsing position. The storyboard export still includes all parts. Save or reopen a complete JSON for read-only inspection. Copy an edited event sheet to the prompt with automatic timing/counts to rewrite it. **Select cached part** changes output one without a new generation.
+- Planning and scene writing can involve multiple paid writer requests. The local checks inspect annotations only and do not submit video, edit media, synthesize audio or validate playback.
 
 ## Writer and advanced controls
 

@@ -1,6 +1,8 @@
 """ComfyUI V3 node for Kling 4.5 Preview writing; no video-generation operations."""
 from __future__ import annotations
 
+import json
+
 from comfy_api.latest import io
 
 from . import nodes as host
@@ -64,8 +66,11 @@ def _action(value):
 
 
 def _node_result(result):
-    return io.NodeOutput(*result, ui={"t8_kling45_prompt": [result[0]], "t8_kling45_report": [result[4]],
-                                      "t8_kling45_settings": [result[1]]})
+    ui = {"t8_kling45_prompt": [result[0]], "t8_kling45_report": [result[4]],
+          "t8_kling45_settings": [result[1]]}
+    if "film" in json.loads(result[4]):
+        ui["t8_kling45_story"] = [result[3]]
+    return io.NodeOutput(*result, ui=ui)
 
 
 @strata_execution
@@ -96,7 +101,8 @@ class Kling45PromptEnhancer(io.ComfyNode):
                            min=0, max=3600, step=0.1, round=0.001, default=0),
             integer("shot_count", "镜头数 SHOTS（0 自动）", 120, tip="1 一镜到底，多条模式下为每条独立镜数。"),
             integer("total_chars", "总目标字数（0 自动）", 100000, tip="所有正文合计；保留原句优先，不硬截断。"),
-            choice("split_mode", "输出方式", ("single", "segments")),
+            choice("split_mode", "输出方式 · story 整片", ("single", "segments", "story"),
+                   tip="single 单条；segments 常规分段；story 长故事先排事件，再写分镜和分段词。整片结果在预检中。"),
             integer("prompt_count", "提示词条数（0 自动分段）", 100),
             integer("active_part", "当前输出段号（非镜数）", 100, low=1, default=1),
             choice("output_language", "输出语言", ("中文", "English")),
@@ -127,7 +133,8 @@ class Kling45PromptEnhancer(io.ComfyNode):
             io.Float.Input("beat_offset", display_name="首拍位置（秒）", optional=True, default=0, min=0, max=3600, step=.01, socketless=True),
             text("beat_notes", "乐句 / 卡点说明"),
             toggle("measure_audio", "本地测音频起音（不发送原始音频）", True),
-            text("cut_times", "交付切点（秒，用逗号分隔）", multiline=False),
+            text("cut_times", "交付切点（秒，用逗号分隔）", multiline=False,
+                 tip="single 镜头切点；story 全片分段点，不切断时间稿或事件。"),
             text("system_prompt", "附加系统提示词", link=True),
             text("constraints", "硬性约束 / 禁改项", link=True),
             text("locked_text", "逐字保留（一行一项）", link=True),

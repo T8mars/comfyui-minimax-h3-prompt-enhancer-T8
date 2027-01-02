@@ -722,6 +722,10 @@ def outputs(v, task, drafts, report):
                   target_chars=task["total_chars"], warnings=list(dict.fromkeys(report["warnings"])))
     current = segments[active-1]
     plan = {"version": 1, "active_part": active, "total_seconds": task["total"], "segments": segments}
+    if "film" in task:
+        from .kling45_film import delivery
+        plan["film"] = delivery(task, segments, report)
+        report["warnings"] = list(dict.fromkeys(report["warnings"]))
     bindings = {"target_channel": task["channel"], "bindings": [
         {**b, "writer_evidence": report["media_evidence"][b["slot"]]} for b in task["bindings"]]}
     return current["prompt"], encode(current["settings"]), encode(bindings), encode(plan), encode(report)

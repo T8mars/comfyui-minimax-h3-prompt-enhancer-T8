@@ -5,6 +5,13 @@ Semantic Versioning and match the versions published to the Comfy Registry.
 
 ## [Unreleased]
 
+## [2.1.0] - 2027-01-02
+
+- Add long-form writing to the existing Kling 4.5 node. Choose the new story mode to turn a synopsis into connected segments, or use an event sheet or timed script to retain authored cuts. Single and regular segmented modes, node IDs, ports and saved widget order are unchanged.
+- Add a story workbench for event handoffs, storyboards with film and segment timecodes, copying individual prompts, saving and reopening plans, and local shooting, editing, dialogue and mix checklist review. These are writing and review tools, not video or audio generation.
+- Support optional Motion Director v1.91.0 and Story Director v1.0.0. Keep verified material local to GGUF and avoid duplicate planning when the packs overlap. Private packs and models are not distributed. Improve continuity checks for props, repeated actions and requested endings.
+- Add two ComfyUI examples, a 70-second offline timed script and a 90-second local GGUF story, with previews and updated Chinese and English help.
+
 ## [2.0.1] - 2026-12-30
 
 - Fix HappyWan workflow reloads when the prompt is linked or omitted from saved widget values. Fold unused director inputs without hiding connected ones, and keep local model and projector controls in sync with the active writing provider in Classic and Vue.

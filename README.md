@@ -70,16 +70,18 @@ API 模式选 **Strata 本地服务（桥接）**，使用已经启动的 Strata
 
 搜索 **Kling 4.5** 或 **可灵 4.5**。在节点顶部写创意、填交付秒数与镜头数，选择写词模型后点 **仅增强提示词**。第一路可以直接接 T8 显示文本。它只写词，不会替你提交可灵视频任务。
 
-可灵导演支持本地作者包 **v1.89.0（X02–X852）**，强化跨镜时间、表演反应和累积受力。私有资料不随插件分发。[安装、升级与回退](docs/kling45.md)
+可灵节点现支持 **运动导演 v1.91.0**（X02–X852）和 **长故事导演 v1.0.0**。私有资料不随插件分发。[安装、升级与回退](docs/kling45.md)
+
+- **长故事**：在原节点选择 **输出方式 → `story`**。输入梗概先策划事件，再按因果分段；已有时间稿或事件表直接编排。**整片工作台**可以看全片分镜、逐段复制提示词、导出和重开方案、核对拍摄与声音清单。只写词，不提交视频或配音。
 
 - **首尾帧**决定起点与终点；**多参**接 1–9 张有序图片，每张可标注人物、衣着、场景、色彩等用途。参考视频用于抽帧拆解，音轨可在本机测节拍。写词渠道和可灵目标入口分别选择。
-- **时长、镜头数、总目标字数**直接可见。想让节点按创意排镜，秒数和镜数都填 0，导演选自动。例如“女人跳 KPOP，45 秒视频，60 个镜头”按一条 45 秒、60 镜的 MV 规划，不是 60 条提示词。超过 45 秒先选分段。
+- **时长、镜头数、总目标字数**直接可见。想让节点按创意排镜，秒数和镜数都填 0，导演选自动。例如“女人跳 KPOP，45 秒视频，60 个镜头”按一条 45 秒、60 镜的 MV 规划，不是 60 条提示词。超过 45 秒先选 `segments` 或 `story`。
 - **素材预检**显示当前接线、预计时长和用途。断开中间的参考图后请核对重排的图号与用途。切换输出段或恢复上次结果只读旧稿，不会用新接线重写。
 - 默认本地 GGUF，模型与视觉投影器紧跟写词渠道。私有作者资料只在本机使用；公开包提供独立的内置写作规则。云端写词可能收费，画面外发和多次请求需明确选择。真实生成前核对图片绑定和裁取设置。
 
 [使用与授权包安装](docs/kling45.md) · [节点说明](web/js/docs/Kling45PromptEnhancerT8/zh.md)
 
-**原生示例：** [文生单镜](example_workflows/kling45_text_example.json) · [首尾帧](example_workflows/kling45_frames_example.json) · [双图多参](example_workflows/kling45_reference_example.json) · [45 秒六镜](example_workflows/kling45_laundry45_example.json) · [45 秒 60 镜 MV](example_workflows/kling45_mv60_example.json) · [4–6 秒局改](example_workflows/kling45_revise_example.json) · [60 秒分段](example_workflows/kling45_segments_example.json)
+**原生示例：** [文生单镜](example_workflows/kling45_text_example.json) · [首尾帧](example_workflows/kling45_frames_example.json) · [双图多参](example_workflows/kling45_reference_example.json) · [45 秒六镜](example_workflows/kling45_laundry45_example.json) · [45 秒 60 镜 MV](example_workflows/kling45_mv60_example.json) · [4–6 秒局改](example_workflows/kling45_revise_example.json) · [60 秒分段](example_workflows/kling45_segments_example.json) · [70 秒时间稿（无需模型）](example_workflows/kling45_story_example.json) · [90 秒长故事（GGUF）](example_workflows/kling45_longstory_example.json)
 
 ## 新增：可选语音／字幕参考
 

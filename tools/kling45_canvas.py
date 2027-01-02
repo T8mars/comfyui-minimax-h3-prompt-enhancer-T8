@@ -38,6 +38,18 @@ CASES = {
     "segments": ("两段交接 · Two-part plan", "全片两段。第一段：天还没亮，修船师傅推开木门，推一艘小艇到水边。第二段：沿着同一方向继续推船，船头入水，第一缕晨光落在水面。",
                  dict(task_type="text", duration_seconds=60, split_mode="segments", prompt_count=2, active_part=1,
                       shot_count=4, total_chars=900, sound_mode="native")),
+    "story": ("整片时间稿 · Timed story",
+              "0–9秒：信差托住随风摇摆的邮袋。\n9–25秒：桥面升起，最后一班船解缆。\n"
+              "25–40秒：她从信袋抽出旧哨子，朝船尾吹响。\n40–58秒：听到哨声，船夫撑住桥墩，把船推回码头。\n"
+              "58–70秒：信差把信递进等候的手，口袋里的哨子停住摇摆。",
+              dict(task_type="text", duration_seconds=70, split_mode="story", shot_count=0, active_part=2,
+                   prompt_count=0, target_channel="zzai", api_mode="T8 Offline")),
+    "longstory": ("90 秒故事 · Story director",
+                  "山村露天电影开场前，放映员发现唯一的胶片断了。雨越下越大，迟到的孩子攥着一小段透明胶带。"
+                  "放映员得想办法让电影放下去，唯一能粘住胶片的就是孩子手里这一小段胶带。"
+                  "结尾银幕亮起，光落回孩子摊开的空手心。写实克制，只听雨声、动作声与放映机声，无对白、旁白、字幕或配乐。",
+                  dict(task_type="text", duration_seconds=90, split_mode="story", prompt_count=3, active_part=1,
+                       shot_count=4, director_profile="subtle", quality_mode="repair")),
 }
 STEMS = tuple("kling45_"+case+"_example" for case in CASES)
 
@@ -111,7 +123,9 @@ def capture(page, folder, case):
         graph = portable(current, case)
     stem = "kling45_"+case+"_example"
     (folder/(stem+".json")).write_text(json.dumps(graph, ensure_ascii=False, indent=2)+"\n", encoding="utf8")
-    page.screenshot(path=str(folder/(stem+".jpg")), type="jpeg", quality=90, clip=dict(x=76, y=90, width=1430, height=929))
+    height = 710 if settings.get("split_mode") == "story" else 929
+    page.screenshot(path=str(folder/(stem+".jpg")), type="jpeg", quality=90,
+                    clip=dict(x=76, y=90, width=1430, height=height))
 
 
 def main():

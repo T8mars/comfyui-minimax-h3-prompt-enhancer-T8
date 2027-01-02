@@ -1,6 +1,6 @@
 [project]
 name = "minimax-h3-seedance-music3-prompt-enhancer-t8"
-version = "2.0.1"
+version = "2.1.0"
 description = "Enhance prompts for MiniMax H3 video and image, Kling 4.5, Seedance, HappyWan, Music 3, YuE2, Qwen Image and MOSS Image using cloud providers, local GGUF or an existing Strata service."
 authors = [
     { name = "T8mars", email = "20331866@qq.com" },

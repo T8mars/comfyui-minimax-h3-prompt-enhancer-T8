@@ -1,20 +1,19 @@
 // Isolated Kling 4.5 enhancement controls. Only explicit text previews can be queued.
 import { app } from "../../scripts/app.js";
+import { filmPanel } from "./kling45_story_ui.mjs";
 import { api } from "../../scripts/api.js";
 import { addCompletionRecoveryButton } from "./completion_recovery_ui.mjs";
 import { recoveryTarget } from "./completion_recovery_core.mjs";
 import {
-    ID, NAMES, SECTIONS, init, isOpen, page, pictureRows, project, readMap, refresh, restore, reviewDirector, reviewMedia, reviewRows, serialize, summary, widget
+    ID, NAMES, SECTIONS, connected, inputLink, init, isOpen, page, pictureRows, project, readMap, refresh, restore, reviewDirector, reviewMedia, reviewRows, serialize, summary, widget
 } from "./kling45_ui.mjs";
 
 const history = new WeakMap(), busy = new WeakSet();
 const nextLayout = node => requestAnimationFrame(() => refresh(node, true));
 
 function previewTile(node, socket) {
-    const pin = node.inputs?.find(p => p.name === socket);
-    const graph = node.graph, id = pin?.link;
-    const link = graph?.links?.get?.(id) || graph?.links?.[id];
-    const source = link && graph.getNodeById(link.origin_id);
+    const link = inputLink(node,node.inputs?.findIndex(p => p.name === socket));
+    const source = link?.origin_id!=null && node.graph?.getNodeById(link.origin_id);
     // Only a cached single output preview is meaningful; never trace through
     // processing nodes to show an unrelated original, enqueue, or fetch.
     if (!source || source.mode || link.origin_slot !== 0) return null;
@@ -30,7 +29,7 @@ function previewTile(node, socket) {
         return tile;
     };
     if ((source.comfyClass || source.type)==="EmptyImage") {
-        if (source.inputs?.some(p=>p.link!=null)) return null;
+        if (source.inputs?.some((_,i)=>connected(source,i))) return null;
         const read = k => widget(source,k)?.value;
         const c = read("color");
         if (!Number.isInteger(c) || c<0 || c>0xffffff || read("batch_size")!==1) return null;
@@ -74,6 +73,7 @@ const el = (tag, text, css = "") => {
 const buttonStyle = "border:1px solid #8886;border-radius:7px;padding:6px 12px;cursor:pointer;background:var(--comfy-input-bg);color:inherit;white-space:nowrap";
 function dialog(title, text, content = null) {
     const view = el("dialog",null,"width:min(680px,89vw);padding:0;border:1px solid #8886;border-radius:14px;max-height:85vh;color:var(--fg-color);background:var(--comfy-menu-bg);line-height:1.5;font-size:14px");
+    if (content?.querySelector?.("[data-kling-film]")) view.style.width="min(940px,92vw)";
     const bar = el("div",null,"display:flex;align-items:center;gap:14px;justify-content:space-between;position:sticky;top:0;z-index:1;background:inherit;padding:14px 18px;border-bottom:1px solid #8884");
     const close = el("button","关闭 / Close",buttonStyle);
     close.onclick = () => view.close();
@@ -92,6 +92,14 @@ function dialog(title, text, content = null) {
 }
 
 const reviewLabels = {
+    story_assumed_90_seconds:"未指定整片时长，采用 90 秒。可直接设置交付秒数。",
+    story_no_spare_handles:"首轮没有额外剪辑余量，请检查首尾动作能否顺接，不用静帧补时。",
+    story_ending_review:"请核对末镜，可能没有落在用户指定的最终动作。",
+    story_author_ending_restored:"末镜偏离原定动作，已按原稿恢复该镜。请复核前一镜的衔接与声音。",
+    story_material_review:"请复核原稿物料：发现相同颜色但材质可能改变的物件。",
+    story_inventory_review:"请核对关键物的数量和归属：草稿可能多出了备用物品或改变了原有数量。",
+    story_event_review:"事件表有未注明前因或结果相同的段，请在整片工作台核对。",
+    story_open_setup_review:"事件表还有未回收的伏笔，请确认是否保留开放结局。",
     assumed_10_seconds:"未指定时长，采用 10 秒。",
     rapid_cuts_review_legibility:"平均每镜不足 1 秒，请复核动作可读性。",
     soft_character_target_missed_no_truncation:"与目标字数有偏差，已保留完整正文，没有硬截断。",
@@ -149,6 +157,10 @@ function inspect(node) {
     }
     panel.append(el("div","当前计划 / "+(plan.estimated ? "Estimate · 含估算，以执行为准" : "Preflight")+
         "  ·  仅本地预检，不提交任务","opacity:.8;margin-bottom:9px"));
+    if (plan.film) {
+        panel.append(line("story · 交付秒数为整片时长，单条不超过 45 秒。"+
+            (plan.planner ? "先规划事件，再逐段写词。" : "按已有素材编排。")));
+    }
     const fields = plan.task === "analyze" ? [["任务","分析"],["目标入口",plan.route]] :
         [["交付时长",plan.seconds==="auto"?"自动":plan.seconds+" s"],["提示词条数",plan.prompts],
             [plan.prompts>1?"本条镜头":"镜头 SHOTS",plan.shots_per_prompt],["总目标字数",plan.target_chars||"自动"]];
@@ -159,6 +171,7 @@ function inspect(node) {
     }
     panel.append(stats, line(["目标格式 "+(plan.route||"连接"),"任务 "+(plan.task==="auto"?"auto → "+plan.mode:plan.task||"连接"),
         "导演 "+(plan.profile||"连接")].join("  ·  ")),line("写词渠道  "+plan.writer+"  ·  不生成视频"));
+    if (plan.film || last?.story?.film) panel.append(filmPanel(last?.story?.film ? last.story : null));
     if (plan.model) panel.append(line("GGUF   "+plan.model+(plan.projector?"   ·   "+plan.projector:"")));
     if (plan.prompts>1) panel.append(line("从第 "+(plan.active || "—")+" 条输出正文；同一次的其他分段保存在「逐镜与分段 JSON」。"));
     if (plan.linked_brief_unknown) panel.append(line("上游文本待运行时读取，未执行任何上游节点。"));
@@ -175,6 +188,9 @@ function inspect(node) {
                 "全部 "+data.total_chars+" 字"];
         counts.push("写词 "+data.generation_calls+" 次","修正 "+data.repair_calls+" 次");
         panel.append(line(counts.filter(Boolean).join("  ·  ")));
+        if (data.film) panel.append(line("全片 "+data.film.total_seconds+" s · "+data.film.event_count+
+            " 个事件 · "+data.film.whole_shots+" 镜 · 分段 "+data.film.part_lengths.join(" / ")+
+            " s · 写词调用中包含 "+data.film.planning_calls+" 次整片策划。"));
         for (const row of reviewMedia(data)) panel.append(line(row));
         for (const row of reviewDirector(data)) panel.append(line(row));
         const reviews = reviewRows(data.continuity?.findings);
@@ -216,17 +232,25 @@ function safeSinks(node, graph) {
         if (item !== node && (item.subgraph || item.constructor?.nodeData?.api_node ||
             item.constructor?.nodeData?.is_api_node || /(?:Api|API)$/.test(item.comfyClass || item.type || "")))
             throw Error("上游包含外部生成或子图，请先保存素材。不会运行其他付费节点。");
-        for (const port of item.inputs || []) if (port.link != null)
-            pending.push(graph.getNodeById(linkAt(port.link)?.origin_id));
+        for (const [i] of (item.inputs || []).entries()) if (connected(item,i)) {
+            const link=inputLink(item,i);
+            const upstream=link?.origin_id!=null && graph.getNodeById(link.origin_id);
+            if (!upstream) throw Error("无法确认上游接线，请重连后再预览。");
+            pending.push(upstream);
+        }
     }
     const targets = new Set();
     let primary = false;
-    for (const [index, port] of (node.outputs || []).entries()) for (const id of port.links || []) {
-        const link = linkAt(id), target = graph.getNodeById(link?.target_id);
-        if ((target?.comfyClass || target?.type) !== "T8ShowText" || target.mode ||
-            target.inputs?.[link.target_slot]?.name !== "text") continue;
-        if (index === 0) primary = true;
-        targets.add(String(target.id));
+    for (const [index, port] of (node.outputs || []).entries()) {
+        const downstream = typeof node.getOutputNodes === "function" ? (node.getOutputNodes(index) || []) :
+            (port.links || []).map(id=>graph.getNodeById(linkAt(id)?.target_id));
+        for (const target of downstream) {
+            if ((target?.comfyClass || target?.type) !== "T8ShowText" || target.mode) continue;
+            const link=inputLink(target,target.inputs?.findIndex(p=>p.name==="text"));
+            if (!link || String(link.origin_id)!==String(node.id) || link.origin_slot!==index) continue;
+            if (index===0) primary = true;
+            targets.add(String(target.id));
+        }
     }
     if (!primary) {
         const sink = globalThis.LiteGraph?.createNode?.("T8ShowText");
@@ -398,7 +422,8 @@ app.registerExtension({
             const prompt = msg?.t8_kling45_prompt?.[0];
             if (typeof prompt === "string") {
                 const parsed = key => { try { return JSON.parse(msg?.[key]?.[0]); } catch { return null; } };
-                history.set(this,{ prompt, report:parsed("t8_kling45_report"), settings:parsed("t8_kling45_settings") });
+                history.set(this,{ prompt, report:parsed("t8_kling45_report"), settings:parsed("t8_kling45_settings"),
+                                    story:parsed("t8_kling45_story") });
             }
             nextLayout(this);
             return result;
@@ -414,7 +439,7 @@ app.registerExtension({
             refresh(this);
             if (typeof this.updateComputedDisabled === "function" && ctx?.fillText) {
                 ctx.save(); ctx.font = "12px sans-serif"; ctx.fillStyle = "#aaa"; ctx.textAlign = "left";
-                for (const pin of this.inputs || []) if (pin.link != null) {
+                for (const [i,pin] of (this.inputs || []).entries()) if (connected(this,i)) {
                     const w = widget(this, pin.widget?.name || pin.name);
                     if (w?.element?.hidden && Number.isFinite(w.last_y)) ctx.fillText((w.label || pin.name)+"（已连接）",14,w.last_y+14);
                 }

@@ -1,8 +1,8 @@
 [
   {
     "name": "kling45-motion-director",
-    "version": "1.89.0",
-    "pin": "1afd78495c633a449699c227c50f3108507d6043",
+    "version": "1.91.0",
+    "pin": "sha256:dcac011741c58e6db2847fc9c1ceff07c6c7e870f2af033e64052b96b8a29ece",
     "chapters": [
       [
         2,
@@ -431,7 +431,7 @@
       ]
     ],
     "files": {
-      "SKILL.md": "617d1ee7f24ec5c69046e62eb00648a0eb85bc2da5f508e0cd7130cce53a4245",
+      "SKILL.md": "09b12423d31590149b1ae910eadd19c8b4476f678c38d4c8e4e42f0d5e7ab1db",
       "references/adapt.md": "fc2ae32a19490e8639a0586d950d796d3e7099925ff974b0610411e84699b051",
       "references/aftercue.md": "c82ea180da6d05de0e185025d63bfc0029518a8d6611c0adf40d2d53982401ba",
       "references/afterimage.md": "1cf8d9258c0eba34b5b81558d38cac09b123ad949a247f6c7a1a46847f27a0fa",
@@ -466,6 +466,7 @@
       "references/exchange.md": "cdcaa206e07f31f973ce608fbafadb57c122381ba0baff4029f620afebd81e48",
       "references/fieldbook.md": "48d481f7ca51afdad6a06a79b3083ebbf96199286702ffb5e52f4f988d280307",
       "references/fieldmarks.md": "ab30c2eb80bf5f655f450864b7472e513c0c219b1ddc08a68fa8907c320f4cf8",
+      "references/film-post.md": "dd361b0781004a29dd5d6d9b1a6591e8e3ed1f8441da08ab18bf6201f23caf42",
       "references/flux.md": "48f421d17b20a7abe62a213d255508cf7d77a5abd0b7ae35bccd7bc94edb0664",
       "references/followthrough.md": "58b77f296d54ddf716d4ab1f1ba202f8ba87d72ecf860291e16397fc61013500",
       "references/frame.md": "5c19b0d26122ec91049b7757895ed47ee0bf10f3309728a39a1cb87fcd95cc32",
@@ -503,11 +504,14 @@
       "references/sceneanchors.md": "79c7def41c2005b81d7127e93ea6275ebe56583444ad69ba74c6ac488c23bb32",
       "references/scopeplay.md": "1e1978b679f4c7e6868df7a57eb9946d7d236d70c810a9d6e3acc9780fe3601a",
       "references/seam.md": "f097c7f2e4454732076667bda5073dfd547881be9f1f2494025a1ed554e19f9e",
+      "references/seed-audio.md": "1625f402eadd202374cdcb7789c92c0c884d95064256978918fb2ac7987c7bbe",
       "references/sequence.md": "823322120432cf1dca20750639448cbef77b71f32aed89b478d1159e5edd8d66",
       "references/shift.md": "ea47c07c019a236ad5f527f61822e12d2d84891eaa01d83328b4ce1a35fc2551",
       "references/signals.md": "7ac31c6a6049aac6128586c9fef1f3a54e94dce3ed591c97f180f914b26d9a26",
       "references/staging.md": "0e3ae9058d72d21c522788649788d4d3f81d0235dfd2bc03bb2a9a25d8417333",
       "references/stagingflow.md": "d0f82277b165b1955e086a3167bb0a4f04a8489a3587bd9abb6457a91872943f",
+      "references/story-production.md": "463b888a5894bd1607746c5d11a5dc70631629a2cae607c398239ef2ea11c345",
+      "references/story-turns.md": "c618dc3ef20556b51ea1847f9ba73ed9339abee5c1074f707e669fb207bcc257",
       "references/strand.md": "90208d889ccd0cc0f4c22836e86dc66831a374c8577fa6377f44ca0ccddd0483",
       "references/tactile.md": "15a5adbf59bfb6936af771493b6979558e19a7bc346eaca333573f3bfb266d69",
       "references/timingarc.md": "e9a9fd7ace850a48442c91bd36a3b0c2f7623466fbfbb0dcf06c083bed5c83ac",
@@ -516,7 +520,13 @@
       "references/transfer.md": "25c5dad3d61b9e9ffd7da982fa285fd5987ffbca35177a001970d4b69d033e46",
       "references/turn.md": "d8a8fe5cb9bf06820454da5fa120d4ac91edaa2215f607cc464663220f090ba0",
       "references/wake.md": "75e538d44ecf2ac1df44f718da33c916d6e88e2ca986fe78920c8a4e9c8d4595",
+      "references/whole-film.md": "7d090126096156dfdb20c1ba6cda57afeb626e9a93aa718d3f790588cc246552",
       "references/witness.md": "1eccdde12a5ce7d2e2310d8db7caf16640c5736e5213f32e6a0f380985f39cf3"
+    },
+    "previous": {
+      "version": "1.89.0",
+      "skill": "617d1ee7f24ec5c69046e62eb00648a0eb85bc2da5f508e0cd7130cce53a4245",
+      "pin": "1afd78495c633a449699c227c50f3108507d6043"
     }
   },
   {
@@ -528,6 +538,18 @@
       "SKILL.md": "a8bfca09e0dcd62dee2a46399660a730ccbfaad551cdb9e84e9d5e9bed3f0e26",
       "references/coverage.md": "c0bba72617d1c68e21f943701512a6b77bd7dde29c2062865086489f3f1bd0e3",
       "references/music.md": "3f7b8a6cf72ef75bbfc8512578ca2f3af0c94301fa1b9185a88401f545d214b9"
+    }
+  },
+  {
+    "name": "direct-story-film",
+    "version": "1.0.0",
+    "chapters": [],
+    "pin": "sha256:1374383a1444779aba7a16d3e2194771bbafba4f06543abb6eac7ea2df72291b",
+    "files": {
+      "SKILL.md": "19cca70e2e49097d328509a772e7a9c5e9250573e4f910bedd94181e7ee6db8c",
+      "references/film-post.md": "dd361b0781004a29dd5d6d9b1a6591e8e3ed1f8441da08ab18bf6201f23caf42",
+      "references/seed-audio.md": "1625f402eadd202374cdcb7789c92c0c884d95064256978918fb2ac7987c7bbe",
+      "references/story-production.md": "463b888a5894bd1607746c5d11a5dc70631629a2cae607c398239ef2ea11c345"
     }
   }
 ]

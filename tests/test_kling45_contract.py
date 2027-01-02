@@ -677,6 +677,41 @@ class TestDirector(unittest.TestCase):
             self.assertEqual(len(lines), 2)
             self.assertNotIn("pack_version", report)
 
+    def test_189_bundle_uses_existing_chapters_without_claiming_new_production_files(self):
+        def read(folder, source, name):
+            if name == "SKILL.md" and source is not rules.PREVIOUS:
+                raise ValueError("different version")
+            return "## X852 · 回切\n保留前镜的动作痕迹。\n"
+        with patch.object(rules, "verified_file", side_effect=read):
+            _, report = rules.resolve("", "X852", "auto", local=True)
+            self.assertEqual(report["pack_version"], "1.89.0")
+            self.assertIn("legacy_pack_upgrade_available", report["notes"])
+            methods, sources = rules.film_methods("auto", local=True, story=True, sound="native")
+            self.assertEqual((methods, sources), ([], {"turns":"builtin","production":"builtin"}))
+
+    def test_film_chapters_read_one_authorized_copy_and_never_on_cloud(self):
+        calls = []
+        def read(folder, source, name):
+            calls.append((source["name"], name))
+            return "\n".join(f"{source['name']} {Path(name).stem} line {i}" for i in range(60))
+        with patch.object(rules, "verified_file", side_effect=read):
+            for local, choice in ((False,"verified"),(False,"auto"),(True,"builtin")):
+                self.assertFalse(rules.film_methods(choice, local=local, story=True, sound="native")[0])
+            self.assertFalse(calls)
+            notes, sources = rules.film_methods("auto", local=True, story=True, sound="voiceover")
+            self.assertEqual(sources, {"turns":"kling45-motion-director/1.91.0", "production":"direct-story-film/1.0.0"})
+            self.assertEqual(len(notes), len(set(notes)))
+            self.assertIn(("direct-story-film","references/seed-audio.md"), calls)
+            self.assertNotIn(("kling45-motion-director","references/story-production.md"), calls)
+
+        def no_standalone(folder, source, name):
+            if source["name"] == "direct-story-film":
+                raise ValueError("unverified")
+            return read(folder, source, name)
+        with patch.object(rules, "verified_file", side_effect=no_standalone):
+            _, sources = rules.film_methods("verified", local=True, story=True, sound="native")
+            self.assertEqual(sources["production"], "kling45-motion-director/1.91.0")
+
     def test_legacy_pack_can_still_use_its_original_chapters(self):
         def read(folder, source, name):
             if name == "SKILL.md" and source is not rules._LEGACY:

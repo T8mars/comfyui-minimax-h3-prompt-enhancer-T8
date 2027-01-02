@@ -36,6 +36,21 @@ partial execution targets and history, the clipboard, and a no-model
 recovery before disconnecting. The standalone native examples can be
 checked with `python tools/kling45_canvas.py --check`.
 
+`story` adds a choice to `split_mode`, **not** a new widget or output.
+Check single → story → segments → single both with a typed brief and a
+linked T8 text node. Load both story examples in Classic and Vue. The
+timed example must retain 5 shots, 40+30 seconds and selected part 2.
+For the local example choose an installed GGUF and verify 3 × 4 shots.
+Review the five tabs, copy a different part and download the plan:
+neither action may change the selected prompt or queue a job. Reopening
+an exported JSON must not replace the live result. Jump from an event to
+its storyboard and switch to the prompt: check the same part is selected.
+Step both directions. A local checklist draft survives a tab switch and
+return from browsing another file, but not a closed dialog. Confirm malformed
+plans and mismatched checklist clocks are reported locally. Select
+another cached part, then restore without calling the writer. Verify
+the public templates never store a model path, recovery slot or result.
+
 For Kling, also compare all 56 saved fields against the actual prompt. Toggle
 all six sections twice, return to the initial height and check wired director
 inputs. Test both typed and linked duration/count, explicit overrides and an

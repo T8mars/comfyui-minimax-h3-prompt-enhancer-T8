@@ -64,7 +64,10 @@ async ({case: example, title, brief, settings, reload}) => {
     for (const [key,value] of Object.entries(settings)) {
         if (request[key]!==value) throw Error(example+" · "+key+" not preserved: "+request[key]);
     }
-    if (!request.api_mode?.includes("GGUF") || !request.local_model || !Array.isArray(request.prompt))
+    const writer = settings.api_mode === "T8 Offline"
+        ? request.api_mode === "T8 Offline"
+        : request.api_mode?.includes("GGUF") && request.local_model;
+    if (!writer || !Array.isArray(request.prompt))
         throw Error("Model or prompt socket lost");
     if (output[request.prompt[0]].inputs.text!==brief) throw Error("Upstream prompt shifted");
     return workflow;

@@ -18,7 +18,22 @@ export const NAMES = [
 ];
 export const widget = (n, k) => n.widgets?.find(w => w.name === k);
 const value = (n, k) => widget(n, k)?.value;
-const linked = n => new Set((n.inputs || []).filter(p => p.link != null).map(p => p.widget?.name || p.name));
+// LiteGraph now owns live input connections. Raw saved workflow records
+// still use "link"; do not confuse the two during a widget reload.
+export function connected(node, index) {
+    if (!node?.inputs?.[index]) return false;
+    if (node.graph && typeof node.isInputConnected === "function")
+        return node.isInputConnected(index);
+    return node.inputs[index].link != null;
+}
+export function inputLink(node, index) {
+    if (!node?.inputs?.[index]) return null;
+    if (node.graph && typeof node.getInputLink === "function") return node.getInputLink(index);
+    const id=node.inputs[index].link, links=node.graph?.links;
+    if (id==null) return null;
+    return links?.get?.(id) || links?.[id] || {id};
+}
+const linked = n => new Set((n.inputs || []).filter((_,i) => connected(n,i)).map(p => p.widget?.name || p.name));
 const pages = [
     ["导演接线与质检 / Director", ["skill_mode", "chapter", "quality_mode", "rewrite_mode"]],
     ["创作约束 / Brief", ["system_prompt", "constraints", "locked_text", "reference_context"]],
@@ -53,7 +68,7 @@ function syncPorts(node, advanced, network, task) {
     };
     for (let i = node.inputs.length - 1; i >= 0; i--) {
         const pin = node.inputs[i];
-        if (!specs.has(pin.name) || pin.widget || pin.link != null || wants(pin.name)) continue;
+        if (!specs.has(pin.name) || pin.widget || connected(node,i) || wants(pin.name)) continue;
         const floating = node.graph.floatingLinks?.values?.();
         if (floating && Array.from(floating).some(l => l.target_id === node.id && l.target_slot === i)) continue;
         node.removeInput(i);
@@ -262,9 +277,8 @@ function referenceNotes(node, pins, refs, notes) {
     const text = pins.has("image_roles") ? "" : String(value(node,"image_roles") || "").trim();
     const current = new Map(), seen = new Set();
     for (const k of refs) {
-        const id = node.inputs.find(p=>p.name===k)?.link;
-        const link = node.graph?.links?.get?.(id) || node.graph?.links?.[id];
-        const src = link ? link.origin_id+":"+link.origin_slot : "link:"+id;
+        const link = inputLink(node,node.inputs.findIndex(p=>p.name===k));
+        const src = link?.origin_id!=null ? link.origin_id+":"+link.origin_slot : "link:"+(link?.id??k);
         if (seen.has(src)) notes.push("同一输出连接多个参考口，请核对用途 / Repeated reference source.");
         seen.add(src);
         current.set(k,src);
@@ -288,9 +302,8 @@ function referenceNotes(node, pins, refs, notes) {
 // all other linked values are unknown until ComfyUI validates the graph.
 function literal(node, key, pins) {
     if (!pins.has(key)) return String(value(node,key) ?? "");
-    const pin = node.inputs?.find(p => (p.widget?.name || p.name) === key);
-    const link = node.graph?.links?.get?.(pin?.link) || node.graph?.links?.[pin?.link];
-    const src = link && node.graph.getNodeById?.(link.origin_id);
+    const link = inputLink(node,node.inputs?.findIndex(p => (p.widget?.name || p.name) === key));
+    const src = link?.origin_id!=null && node.graph?.getNodeById?.(link.origin_id);
     if (!src || src.mode || (src.comfyClass || src.type) !== "T8PromptText" || link.origin_slot !== 0 ||
         linked(src).has("text")) return null;
     return typeof value(src,"text") === "string" ? value(src,"text") : null;
@@ -321,7 +334,7 @@ function readStamp(item) {
     return (Number(m[1] || 0)*60e6 + micros)/1e6;
 }
 
-function scriptHints(body) {
+function scriptHints(body, times = null) {
     const stamp = /^\s*(?:[-*•]\s*)?(?:\d+(?:\.\s+|[、)）]\s*))?(?:(?:镜头?|shot)\s*#?[0-9一二三四五六七八九十百]+|第[0-9一二三四五六七八九十百]+镜头?)?[\s:：,、\[【(（]*((?:\d{1,2}:)?\d+(?:\.\d+)?)\s*(?:秒钟?|s(?:ec(?:ond)?s?)?(?![a-z]))?\s*(?:到|至|~|～|–|—|->?|→)\s*((?:\d{1,2}:)?\d+(?:\.\d+)?)\s*(?:秒钟?|s(?:ec(?:ond)?s?)?(?![a-z]))?/i;
     let time = 0, shots = 0;
     for (const line of body.split("\n")) {
@@ -332,8 +345,9 @@ function scriptHints(body) {
         const end = readStamp(m[2]);
         if (time !== readStamp(m[1]) || !Number.isFinite(end) || end <= time) return null;
         time = end; shots++;
+        times?.push(end);
     }
-    return time >= 1 && shots <= 120 ? {seconds:time,shots,script:true} : null;
+    return time >= 1 && shots <= (times ? 600 : 120) ? {seconds:time,shots,script:true} : null;
 }
 
 // Hints, not a second scheduler. Never change a widget, infer an API key,
@@ -390,6 +404,115 @@ function cutCount(raw,duration) {
     return points.every((t,i) => !i || t > points[i-1]) ? points.length-1 : 0;
 }
 
+// Film boundaries are not shot cuts. Work in integer microseconds so a
+// displayed range never straddles a cut that the backend would reject.
+function filmRanges(edges, target, cap=120, exact=false) {
+    const n = edges.length-1;
+    if (n<1 || n>600 || cap<1 || cap>120 || target>100 || exact && n%cap) return null;
+    const total = edges[n];
+    let paths = new Map([[0, {cost:0, stops:[]}]]);
+    for (let k=1;k<=(target || Math.min(100,n));k++) {
+        const layer = new Map();
+        for (const [i,path] of paths) {
+            for (let j=i+(exact ? cap : 1);j<=Math.min(i+cap,n);j++) {
+                const length = edges[j]-edges[i];
+                if (length>45e6) break;
+                if (length<1e6 || (target && (n-j<target-k || n-j>cap*(target-k) ||
+                        total-edges[j]<(target-k)*1e6 || total-edges[j]>45e6*(target-k)))) continue;
+                const cost = path.cost+length*length;
+                if (!layer.has(j) || layer.get(j).cost>cost) layer.set(j,{cost,stops:[...path.stops,j]});
+            }
+        }
+        if (layer.has(n) && (!target || target===k)) return [0,...layer.get(n).stops];
+        paths = layer;
+    }
+    return null;
+}
+
+function storyPreview(read, task, text, pins, custom, hints) {
+    const warnings = [], unknown = text===null;
+    const masked = numericWidth(text || "").replace(/“[^”]*”|「[^」]*」|『[^』]*』|‘[^’]*’|"[^"]*"/g," ");
+    const lines = [];
+    let source = "writer", timing, headingCount = 0, perPart=0, suggestedCount=0;
+    let timedShots=false;
+    if (["revise","analyze","reconstruct"].includes(task)) warnings.push("整片写词与分析、拆片、局改互斥，请切换 single。");
+    if (text!=null && !text.trim()) warnings.push("请填写整片故事或时间稿。");
+    if (text?.trimStart().startsWith("{")) {
+        source = "events";
+        try {
+            const sheet = JSON.parse(text);
+            if (!Array.isArray(sheet.events) || !sheet.events.length || sheet.events.length>600) throw Error();
+            let last=0;
+            for (const e of sheet.events) {
+                if (+e.start!==last || !(+e.end>last)) throw Error();
+                lines.push(last=+e.end);
+            }
+            if (+sheet.duration!==last) throw Error();
+            timing=last;
+            timedShots=sheet.source_format==="timed_shots";
+            if (!custom?.trim() && !pins.has("cut_times") && !pins.has("prompt_count") && !Number(read("prompt_count"))
+                && Array.isArray(sheet.part_breaks)) custom=sheet.part_breaks.join(",");
+        } catch { lines.length=0; warnings.push("请核对事件表 JSON、全长和连续的起止时间。"); }
+    } else if (scriptHints(numericWidth(text || ""), lines)) {
+        source="timeline";
+        timedShots=true;
+        timing=lines.at(-1);
+    } else {
+        lines.length=0;
+        headingCount=[...masked.matchAll(/(?:^|[\n。；;])\s*(?:第\s*(?:[0-9]{1,3}|[一二两三四五六七八九十百]{1,4})\s*段|(?:part|segment)\s*#?\d{1,3}\b)\s*[:：、]\s*/gi)].length;
+        if (headingCount) source="headings";
+        const extract = re => {
+            const match=[...masked.matchAll(re)].find(m=>!/(?:不要|不拍|不是|不分|不想|not|avoid)\s*$/i.test(masked.slice(0,m.index)));
+            return quantity(match?.[1] || match?.[2]);
+        };
+        if (!headingCount && !custom?.trim())
+            suggestedCount=extract(/(?:分为|分成|分作|分做|共|拆为|拆成|拆作)\s*(\d+|[零一二两三四五六七八九十百]{1,6})\s*(?:个?段(?:落)?|条(?:提示词|投喂词))|\b(?:split into |in |make )?(\d+)[ -]+(?:parts|segments|prompts)\b/gi);
+        perPart=extract(/(?:每(?:个)?(?:段|条)(?:提示词)?|each (?:part|prompt|segment))\s*(?:约|为|有|用|:|：|含|分)?\s*(\d+|[零一二两三四五六七八九十百]{1,6})\s*(?:个?镜头|镜(?!片|面|位)|shots?\b)|\b(\d+)\s+shots?\s+(?:per|each)\s+(?:part|segment|prompt)\b/gi);
+        for (const m of masked.matchAll(/(?<![\d.])(\d+(?:\.\d+)?|[零一二两三四五六七八九十百]{1,6})\s*(?:分钟|分(?=\s*(?:[0-9零一二两三四五六七八九十]+秒|半))|\s*[- ]?min(?:ute)?s?\b)(?:\s*(\d+(?:\.\d+)?|[零一二两三四五六七八九十百]{1,6})\s*(?:秒|s(?:ec(?:ond)?s?)?\b)|\s*(半))?/gi)) {
+            if (/(?:不要|不拍|不是|第|每段|等|停留|最后|前|后|after|wait|at|for)\s*$/i.test(masked.slice(0,m.index)) ||
+                /^\s*(?:后|前|处|时|later\b|into\b)/i.test(masked.slice(m.index+m[0].length))) continue;
+            timing=quantity(m[1])*60+(m[3]?30:quantity(m[2]));
+            break;
+        }
+    }
+    const dur = read("duration_seconds")==null ? null :
+        Number(read("duration_seconds")) || timing || hints.seconds || (!unknown ? 90 : null);
+    if (timing && lines.length && timing!==dur && dur) warnings.push("交付时长与原稿不符，设为 0 可沿用原稿。");
+    let count=Number(read("prompt_count")) || headingCount || suggestedCount;
+    let shots=pins.has("shot_count") ? null : Number(read("shot_count")) || perPart || null;
+    const active=()=>count===1?1:Number(read("active_part"));
+    if (count && headingCount && count!==headingCount) warnings.push("标题段数与提示词条数不符。");
+    const edges=[0,...lines.map(x=>Math.round(x*1e6))];
+    let stops;
+    if (dur && custom?.trim()) {
+        const times = numericWidth(custom).replace(/(\d)[ \t　]+(?=秒|s)/gi,"$1").split(/[,，;；\s]+/).filter(Boolean).map(readStamp);
+        if (times[0]!==0) times.unshift(0);
+        if (times.at(-1)!==dur) times.push(dur);
+        if (lines.length) stops=times.map(t=>edges.indexOf(Math.round(t*1e6)));
+        if (times.some((t,i)=>!Number.isFinite(t) || i && (t-times[i-1]<1 || t-times[i-1]>45)) ||
+                stops?.includes(-1) || count && count!==times.length-1)
+            warnings.push("请核对分段点、事件边界和条数，每条 1–45 秒。");
+        count=times.length-1;
+    } else if (lines.length && !pins.has("prompt_count") && !pins.has("cut_times")) {
+        stops=filmRanges(edges,count,shots || 120,!!(timedShots && shots));
+        if (!stops) warnings.push("当前时码无法完整分段，请检查每镜时长和分段数。");
+        else count=stops.length-1;
+    } else if (!count && dur && !unknown) count=Math.min(100,Math.ceil(dur/30));
+    if (pins.has("prompt_count") || pins.has("cut_times")) count=null;
+    if (count>100 || dur>3600) warnings.push("整片上限 3600 秒、100 段。");
+    if (timedShots && stops && !pins.has("shot_count")) {
+        if (shots && stops.some((x,i)=>i && x-stops[i-1]!==shots)) warnings.push("时间稿每行一镜，请将镜头数设为 0。");
+        if (active()>=1 && active()<stops.length) shots=stops[active()]-stops[active()-1];
+    }
+    if (source==="events" && shots && stops?.some((x,i)=>i && x-stops[i-1]>shots))
+        warnings.push("分段内的定时事件比指定镜头多，请增加镜数或使用自动镜数。");
+    if (shots>120) warnings.push("每条最多 120 镜。");
+    if (source==="writer" && !shots && count && hints.shots && (hints.shots<count || hints.shots>120*count))
+        warnings.push("全片镜数无法分配到各段，请检查镜数或条数。");
+    return {task, multi:true, film:true, source:unknown?"unknown":source, dur,count,active:active(),shots,
+        warnings, estimated:true,unknown,mv:read("director_profile")==="mv" || (read("director_profile")==="auto" && !!hints.mv)};
+}
+
 function previewPlan(node,pins) {
     const read = k => pins.has(k) ? null : value(node,k);
     const task = read("task_type"), multi = read("split_mode") === "segments";
@@ -397,6 +520,8 @@ function previewPlan(node,pins) {
     const original = literal(node,"original_prompt",pins);
     const source = task === "revise" ? original : text;
     const hints = task === "analyze" ? {} : briefHints(source);
+    if (read("split_mode")==="story")
+        return storyPreview(read, task, text, pins, literal(node,"cut_times",pins), hints);
     if (task === "revise" && !hints.script) { delete hints.seconds; delete hints.shots; }
     const known = !!source?.trim() && task !== "analyze" && task !== "revise";
     const mv = read("director_profile") === "mv" || (read("director_profile") === "auto" &&
@@ -503,7 +628,7 @@ export function reviewDirector(data) {
     const version = /^\d+\.\d+\.\d+$/.test(d.pack_version) ? "本地包 v"+d.pack_version : "";
     const mv = /^verified_\d+\.\d+\.\d+$/.test(d.mv) ? "MV Skill "+d.mv.slice(9) : "";
     const notes = {
-        legacy_pack_upgrade_available: "本地包仍是旧版，升级后可使用新增章节。",
+        legacy_pack_upgrade_available: "本地包仍是旧版，升级后可使用整片导演资料。",
         verified_skill_unavailable_using_builtin: "本地包未安装或未通过校验，已使用内置规则。",
         private_pack_local_only_builtin_selected: "私有章节仅供本地 GGUF，当前使用内置规则。",
         no_verified_cue_index_builtin_selection: "未读取到匹配的索引，自动选章只使用内置线索。",
@@ -513,7 +638,17 @@ export function reviewDirector(data) {
     const reason = String(d.selection || "").startsWith("ambiguous") ? "多个动作冲突，未指定章节" : "未指定章节";
     const row = ["导演 "+(data.director_profile || "auto"),source,version,ids.join(" / ") || reason,mv];
     const flags = Array.isArray(d.notes) ? d.notes.filter(key=>Object.hasOwn(notes,key)).map(key=>notes[key]) : [];
-    return [row.filter(Boolean).join("  ·  "), ...new Set(flags)];
+    const methods = [];
+    if (d.film_methods) {
+        const sourceName = key => /^(?:kling45-motion-director|direct-story-film)\/\d+\.\d+\.\d+$/.test(key) ? key : "内置";
+        methods.push("事件接力 · "+sourceName(d.film_methods.turns));
+        if (d.film_methods.production !== "off") methods.push("整片制作 · "+sourceName(d.film_methods.production));
+    }
+    for (const p of d.part_methods || []) {
+        const ids=Array.isArray(p?.used) ? p.used.filter(x=>/^X[0-9]{2,3}$/.test(x)) : [];
+        if (ids.length) methods.push("第 "+p.part+" 条 · "+(p.source==="verified_chapter"?"本地":"内置")+" "+ids.join(" / "));
+    }
+    return [row.filter(Boolean).join("  ·  "), ...methods, ...new Set(flags)];
 }
 
 export function reviewMedia(report) {
@@ -538,13 +673,14 @@ export function summary(node, prepared = null) {
     const pins = linked(node);
     const { source, mode:writer, label } = writerPreview(node);
     const local = writer.includes("GGUF"), network = writer ? !local && writer !== "T8 Offline" : null;
-    const {dur, count, shots, multi, task, active, mv, estimated, warnings, unknown} = prepared || previewPlan(node,pins);
+    const preview = prepared || previewPlan(node,pins);
+    const {dur, count, shots, multi, task, active, mv, estimated, warnings, unknown, film} = preview;
     const refs = [...pins].filter(k => k.startsWith("reference_images."));
     const route = pins.has("target_channel") ? null : value(node, "target_channel");
     const notes = [];
     referenceNotes(node,pins,refs,notes);
     if (!writer) notes.push("写词渠道执行时确定，可能计费。请核对上游配置和素材授权。");
-    if (!multi && dur > 45 && !pins.has("split_mode")) notes.push("单条最多 45 秒，请明确选择 segments / Switch to segments.");
+    if (!multi && dur > 45 && !pins.has("split_mode")) notes.push("单条最多 45 秒，请选 segments 或 story / Choose segments or story.");
     else if (dur && count && (dur > count*45 || dur < count)) notes.push("请检查时长和条数 / Check duration and count.");
     if (multi && count && active > count) notes.push("当前段号超出条数 / Part out of range.");
     const first = pins.has("first_frame"), last = pins.has("last_frame"), video = pins.has("reference_video");
@@ -584,12 +720,19 @@ export function summary(node, prepared = null) {
     const projector = local && !upstream.has("local_mmproj") ? String(value(source || node,"local_mmproj") || "").split(/[\\/]/).pop() : "";
     if (local && !upstream.has("local_model") && (!model.trim() || /未找到|no .*gguf found/i.test(model)))
         warnings.push("未找到本地主模型，请检查 models/LLM，再刷新模型列表。");
-    if (network && (count>1 || shots>24) && task!=="analyze" && !value(node,"allow_multiple_calls") && !pins.has("allow_multiple_calls"))
-        warnings.push("分段或超过 24 镜需多次写词。确认费用后开启「允许多次云端写词」，或改用本地 GGUF。");
+    const planner = film && ["writer", "unknown"].includes(preview.source) && writer!=="T8 Offline";
+    if (film && writer==="T8 Offline" && preview.source==="writer" && count && !unknown) {
+        const lines=literal(node,"prompt",pins)?.split("\n").filter(x=>x.trim()).length;
+        if (lines<count || shots && lines!==count*shots)
+            warnings.push("离线排版请按每镜一行提供成稿。只有梗概时，请选本地 GGUF 或云写词。");
+    }
+    if (network && (count>1 || shots>24 || planner) && task!=="analyze" && !value(node,"allow_multiple_calls") && !pins.has("allow_multiple_calls"))
+        warnings.push(planner ? "先策划整片再写分镜，需多次写词。确认费用后开启「允许多次云端写词」，或改用本地 GGUF。" :
+            "分段或超过 24 镜需多次写词。确认费用后开启「允许多次云端写词」，或改用本地 GGUF。");
     if (network && !writer.includes("Strata") && (first || last || video || refs.length) && value(node,"media_policy")!=="description_only" &&
         !value(node,"allow_cloud_media") && !pins.has("allow_cloud_media"))
         warnings.push("尚未允许发送画面。可选 description_only 仅用文字说明，或改用本地 GGUF。");
-    return { route, task, mode, writer: label, model: portable("local_model",model),
+    return { route, task, mode, film:!!film, story_source:preview.source, planner:!!planner, writer: label, model: portable("local_model",model),
         media_inputs: plannedMedia(node,pins,source,writer),
         projector: portable("local_mmproj",projector), seconds: dur || "auto", prompts: count || "auto",
         shots_per_prompt: shots || "auto", target_chars: pins.has("total_chars") ? null : Number(value(node,"total_chars")) || 0,
@@ -602,7 +745,8 @@ export function refresh(node, force = false) {
     const pins = linked(node), read = name => value(node, name);
     const task = read("task_type"), {source, mode, shared} = writerPreview(node);
     const upstream = source ? linked(source) : pins;
-    const split = read("split_mode") === "segments";
+    const story = read("split_mode") === "story";
+    const split = story || read("split_mode") === "segments";
     const refs = [...pins].some(k => k.startsWith("reference_images."));
     const visuallyLinked = refs || ["first_frame","last_frame","reference_video"].some(k => pins.has(k));
     const local = mode.includes("GGUF"), network = !local && mode !== "T8 Offline";
@@ -611,10 +755,10 @@ export function refresh(node, force = false) {
     const original = ["revise","analyze"].includes(task) ? literal(node,"original_prompt",pins) : null;
     // Keep the strings out of layout keys and graph properties. A change of
     // text, linked constant or model should update feedback without resizing.
-    const key = JSON.stringify([task,mode,shared,upstream.has("local_model"),upstream.has("local_mmproj"),split,[...pins],opts.advanced,opts.page,read("target_channel"),
+    const key = JSON.stringify([task,mode,shared,upstream.has("local_model"),upstream.has("local_mmproj"),split,story,[...pins],opts.advanced,opts.page,read("target_channel"),
         read("director_profile"),read("shot_count"),read("duration_seconds"),read("prompt_count"),read("active_part"),
         read("media_policy"),read("allow_cloud_media"),read("allow_multiple_calls"),read("keep"),read("trim_start"),
-        read("analysis_only_images"), read("image_roles"), read("measure_audio"),
+        read("analysis_only_images"), read("image_roles"), read("measure_audio"), read("sound_mode"),
         !!read("edit_range")?.trim(), !!read("edit_excerpt")?.trim(), !!literal(node,"reference_context",pins)?.trim(),
         value(source || node,"local_model"), value(source || node,"local_mmproj")]);
     const prev = layout.get(node);
@@ -642,6 +786,7 @@ export function refresh(node, force = false) {
         else if (network) basic.add("allow_cloud_media");
     }
     if ((split || preview.shots > 24 || preview.unknown || pins.has("shot_count")) && network) basic.add("allow_multiple_calls");
+    if (story && read("sound_mode") !== "auto") basic.add("sound_mode");
     if (mv || pins.has("reference_audio")) for (const k of ["bpm","beat_offset","sound_mode"]) basic.add(k);
     if (opts.advanced) for (const k of pages[opts.page][1]) {
         if (k.startsWith("local_") && (source || (!local && k !== "local_video_sample_fps"))) continue;
@@ -659,6 +804,9 @@ export function refresh(node, force = false) {
         const m = /^reference_images\.image([1-9])$/.exec(pin.name);
         if (m) pin.label = "参考图 " + m[1] + " / Ref " + m[1];
     }
+    const grouping=widget(node,"split_mode"), cut=widget(node,"cut_times");
+    if (grouping) grouping.label = "输出方式 · story 整片 / Group";
+    if (cut) cut.label = story ? "全片分段点（秒）/ Part breaks" : "交付切点（秒）/ Shot cuts";
     const shots = widget(node,"shot_count");
     if (shots) shots.label = split ? "每条镜数 / Shots per prompt" : "镜头数 / SHOTS (0: auto)";
     const provider = widget(node,"api_mode");
@@ -668,7 +816,10 @@ export function refresh(node, force = false) {
     if (status) {
         const detail = task === "analyze" ? "拆解分析" : (plan.estimated ? "预计 " : "") +
             plan.seconds+" s · "+plan.prompts+" 条 · "+plan.shots_per_prompt+(split ? " 镜/条" : " 镜");
-        status.label = (plan.notes.length || plan.warnings.length ? "⚠ " : "") + detail +
+        if (story) {
+            status.label = (plan.notes.length || plan.warnings.length ? "⚠ " : "") + "整片工作台 / Story · " +
+                (plan.seconds==="auto"?"待定":plan.seconds+" s")+" · "+(plan.prompts==="auto"?"自动":plan.prompts)+" 条 · 预检 / Inspect";
+        } else status.label = (plan.notes.length || plan.warnings.length ? "⚠ " : "") + detail +
             (plan.profile==="mv" ? " · MV" : "") + (plan.media_inputs.length || visuallyLinked ? "  |  素材预检 / Inspect" : "  |  预检 / Inspect");
     }
     const advanced = (node.widgets || []).find(w => w.k45advanced);

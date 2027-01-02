@@ -14,6 +14,9 @@ from . import nodes as host
 from . import kling45_contract as contract
 from . import kling45_output as output
 from . import kling45_media as media
+from . import kling45_film as film
+from . import kling45_story as story
+from .kling45_rules import resolve
 from . import kling45_director as director
 from .completion_recovery import (
     CompletionRecoveryError, MAX_RECOVERY_TEXT_CHARS, begin_recovery_record, complete_recovery_record, recover_outputs,
@@ -127,6 +130,10 @@ def _offline(task, v, report):
     """
     if task["revision"] or task["operation"] in ("analyze", "reconstruct"):
         raise ValueError("T8 Offline 仅排版原稿，拆片和返修请使用写词模型。")
+    if "film" in task:
+        report["writing_model"] = contract.OFFLINE
+        report["warnings"].append("format_only_no_llm_or_visual_analysis")
+        return [[dict(camera="", action=line, sound="") for line in p["beat"]["script"]] for p in task["parts"]]
     count = sum(len(p["shots"]) for p in task["parts"])
     source = [task["brief"]] if count == 1 else [x.strip() for x in task["brief"].splitlines() if x.strip()]
     if task["script"]:
@@ -147,7 +154,20 @@ def _messages(system, user, parts):
 def _write(v, task, system, report, parts, send, jobs):
     all_rows = [[] for _ in task["parts"]]
     previous, completed = "", ""
+    root, base = task, system
     for i, (part, shots) in enumerate(jobs):
+        if "film" in root and shots[0]["number"] == 1:
+            completed = ""
+            task = story.scoped(root, part)
+            system = base
+            if not (v.get("chapter") or "").strip():
+                tips, selection = resolve(task["plain"], "", v.get("skill_mode", "auto"),
+                                          local=is_local_qwen_api_mode(v["api_mode"]),
+                                          uncertain=contract.unquoted(task["brief"])[1])
+                report["director"].setdefault("part_methods", []).append(
+                    dict(part=part["part"], source=selection["source"], used=selection["used"]))
+                if tips:
+                    system += "\nTechnique for this part only, never copy the example:\n" + "\n".join(tips)
         draft = all_rows[part["part"]-1]
         spent = sum(sum(len(s) for s in x.values()) for x in draft)
         keyed = [director.shot_key(s) for s in shots] if director._dense(task, part) else None
@@ -160,14 +180,27 @@ def _write(v, task, system, report, parts, send, jobs):
         report["generation_calls"] += 1
         raw = send(msgs, fmt, False)
 
+        finish = shots[-1]["number"] == len(part["shots"]) if "film" in task else final
+        ending = story.final_action(task) if final else ""
+
         def decode(text):
             result = output.parse_draft(text, task, len(shots), keyed=keyed)
             if report["sound"]["mode"] == "silent":
                 for row in result:
                     if "sound" in row:
                         row["sound"] = ""
-            restored = output.complete_empty_dialogue(task, result) if final and not completed else []
-            issues = output.issues_for(task, part, result, final=final, prior=completed, start=shots[0]["number"]-1)
+            restored = output.complete_empty_dialogue(task, result) if finish and not completed else []
+            issues = output.issues_for(task, part, result, final=finish, prior=completed, start=shots[0]["number"]-1)
+            if "film" in task:
+                actions = "\n".join(r["action"] for r in result)
+                if story.check_inventory(task, actions):
+                    issues.append("story_inventory_review")
+                if story.changed_material(task, actions):
+                    issues.append("story_material_review")
+                if ending and not story.matches_ending(ending, result[-1]["action"]):
+                    issues.append("story_ending_review")
+            if "film" in task and previous and not completed and result[0]["action"] == previous:
+                issues.append("repeated_handoff_review")
             return result, issues, restored
 
         rows, restored = None, []
@@ -185,6 +218,12 @@ def _write(v, task, system, report, parts, send, jobs):
             if "revision_unchanged" in issues:
                 retry += ("\n替换内容没有变化。请只写修改后的新动作，体现用户要求的改变，不复述旧动作或时间码。"
                           " Rewrite the target so that the requested physical change is visible.")
+            if "story_ending_review" in issues:
+                retry += "\nThe last visible action MUST finish on: " + ending
+            if "story_material_review" in issues:
+                retry += "\n逐字保留原稿列出的物料，不要替换它们的材质：" + contract.encode(task["film"]["fixed_props"])
+            if "story_inventory_review" in issues:
+                retry += "\n保持原稿的物件数量与单位，去掉多余、备用或消耗后复现的物件。"
             if "repeated_handoff_review" in issues:
                 retry += ("\n上一段末镜已经完成。推进到下一个动作，不能重复上一段的最后一镜。 "
                           "Continue with the NEXT action. No repeated transition shot.")
@@ -206,7 +245,8 @@ def _write(v, task, system, report, parts, send, jobs):
                 retry += "\n撤回发生在接触之前，灯始终亮着，不出现开关动作或声音。 Keep the light on; no switch movement."
             if rows and not keyed and not any(x in issues for x in (
                     "replayed_action_review", "brief_echo_review", "reference_as_prop_review",
-                    "interrupted_action_review", "spatial_cue_review", "repeated_dialogue_review", "revision_unchanged", "repeated_handoff_review")):
+                    "story_material_review", "story_ending_review",
+                    "interrupted_action_review", "spatial_cue_review", "repeated_dialogue_review", "revision_unchanged", "repeated_handoff_review", "story_inventory_review")):
                 retry += "\nPrior scene data: " + contract.encode(rows)
             if keyed:
                 retry += "\nEach action must visibly advance. Give every shot a new visual event; do not replay a phrase."
@@ -229,6 +269,17 @@ def _write(v, task, system, report, parts, send, jobs):
             raise output.InvalidDraft("要求一镜到底，但写词模型返回了切镜。请简化机位要求，或开启一次修正。")
         if "missing_locked_text" in issues:
             raise output.InvalidDraft("写词模型漏写了指定原句或放错镜头。请检查逐字保留内容，或开启一次修正。")
+        # Repair has a single shared request budget. If a writer still
+        # substitutes a different ending, return the author's actual beat,
+        # not contradictory new camera or sound directions. Never erase
+        # speech, protected text, a one-shot scene or a translation.
+        if (ending and "story_ending_review" in issues and task["quality"] == "repair"
+                and len(part["shots"]) > 1 and not task["locked"]
+                and not contract.spoken_words(output._join(rows[-1], task["language"] == "中文"))
+                and not any(story.matches_ending(ending, r["action"]) for r in rows[:-1]+draft)):
+            rows[-1] = dict(action=ending, camera="", sound="")
+            issues = [x for x in issues if x != "story_ending_review"]
+            report["warnings"].append("story_author_ending_restored")
         report["warnings"].extend(issues)
         if restored:
             report["restored_script_dialogue_shots"] = restored
@@ -241,11 +292,11 @@ def _write(v, task, system, report, parts, send, jobs):
 
 
 def generate(inputs):
-    task, loaded = contract.prepare(inputs)
     v = dict(inputs)
     v.setdefault("api_mode", LOCAL_QWEN_API_MODE)
     v.setdefault("local_mmproj", AUTO_MMPROJ)
     v = merge_provider_config(v, v.get("provider_config"), api_mode_map=MODES)
+    task, loaded = contract.prepare(v)
     mode = v["api_mode"]
     if mode not in (*host.API_MODES, contract.OFFLINE):
         raise ValueError("Unknown Kling writing provider")
@@ -257,7 +308,12 @@ def generate(inputs):
         recovery_status(contract.NODE_ID, slot)  # validate slot before doing any work
     settings = settings_from_values(**{k: v[k] for k in LOCAL_FIELDS if k in v}) if local else None
     jobs = _jobs(v, task, settings)
-    if not (offline or local) and len(jobs) > 1 and v.get("allow_multiple_calls") is not True:
+    batches = film.blocks(task, settings)
+    planner = film.planning_system(task) if batches else ""
+    if not (offline or local) and len(jobs)+len(batches) > 1 and v.get("allow_multiple_calls") is not True:
+        if batches:
+            raise ValueError(f"整片需 {len(batches)} 次策划和至少 {len(task['parts'])} 次分镜写词。"
+                             "请开启「允许多次云端写词」，或选择本地 GGUF。")
         raise ValueError(f"本次需 {len(jobs)} 次写词调用。请开启「允许多次云端写词」，或选择本地 GGUF。")
     report = dict(writing_provider=mode, quality_mode=task["quality"], director_profile=task["profile"],
                   video_generation_calls=0, generation_calls=0, repair_calls=0, effective_output_limits=[],
@@ -282,15 +338,27 @@ def generate(inputs):
         required = sum(b["kind"] != "audio" for b in task["bindings"])
         if required:
             part, shots = jobs[0]
-            preflight = director.message(v, task, part, shots, report, "")
-            capacity = local_visual_part_budget(_messages(system, preflight, []), settings, required_visual_parts=required)
+            if batches:
+                preflight = film._prompt(v, task, report, [f"P{i:02d}" for i in batches[0]], [])
+            else:
+                scope = story.scoped(task, part) if "film" in task else task
+                preflight = director.message(v, scope, part, shots, report, "")
+            capacity = local_visual_part_budget(_messages(system, preflight, []), settings,
+                                                required_visual_parts=required)
     assets = media.assets_for(v, task, loaded, report, local=local, strata=strata, offline=offline, capacity=capacity)
     if offline:
         drafts = _offline(task, v, report)
     else:
         with ExitStack() as stack:
             send, parts = _request(stack, v, report, settings, assets, capacity)
+            if batches:
+                def outline(prompt, fmt, repair):
+                    return send(_messages(planner, prompt, parts), fmt, repair)
+                film.plan(v, task, report, batches, outline)
+                jobs = _jobs(v, task, settings)
             drafts = _write(v, task, system, report, parts, send, jobs)
+    if "film" in task:
+        film.describe(task, report, len(batches))
     result = output.outputs(v, task, drafts, report)
     # Begin/commit only after a complete plan passed all checks. A failed request
     # or a timeout must not displace the previous recoverable result.

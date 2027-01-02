@@ -14,12 +14,13 @@ import stat
 import sys
 import tempfile
 import time
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from kling45_rules import INDEX, PACK, SOURCES, private_note, verified_file  # noqa: E402
+from kling45_rules import INDEX, PACK, PREVIOUS, SOURCES, private_note, verified_file  # noqa: E402
 
-from kling45_focus import INPUT_DIGEST, ROUTE_DIGEST, ROUTE_FILE, decode  # noqa: E402
+from kling45_focus import INPUT_DIGEST, PREVIOUS_INPUT, ROUTE_DIGEST, ROUTE_FILE, decode  # noqa: E402
 
 
 def _cue_rows(data):
@@ -92,7 +93,7 @@ def extract_pairs(folder):
     if not f.is_file() or not f.resolve().is_relative_to(folder.resolve()) or f.stat().st_size > 800000:
         raise ValueError("Use the original local Skill checkout.")
     b = f.read_bytes().replace(b"\r\n", b"\n")
-    if hashlib.sha256(b).hexdigest() != INPUT_DIGEST:
+    if hashlib.sha256(b).hexdigest() not in (INPUT_DIGEST, PREVIOUS_INPUT):
         raise ValueError("Wrong version of the optional author cue data.")
     data = json.dumps(_cue_rows(b), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     decode(data)
@@ -166,32 +167,80 @@ def _destination(destination):
     return root
 
 
+def _prior_version(folder):
+    try:
+        _read_bundle(folder, PREVIOUS)
+    except (ValueError, OSError):
+        _check_legacy(folder)
+        return "1.56.0"
+    _check_inventory(folder, PREVIOUS["files"], ROUTE_FILE, ROUTE_DIGEST)
+    return PREVIOUS["version"]
+
+
+def _stage_zip(archive, destination):
+    """Materialize only our manifest's fixed keys; no paths or code selected by a ZIP."""
+    if _linked(archive) or archive.stat().st_size > 16 * 1024**2:
+        raise ValueError("Supply the original author ZIP.")
+    data = archive.read_bytes()
+    digest = "sha256:" + hashlib.sha256(data).hexdigest()
+    matches = [p for p in SOURCES if p["pin"] == digest]
+    if len(matches) != 1:
+        raise ValueError("Unrecognized author ZIP. Use the original release or a verified extracted folder.")
+    pack = matches[0]
+    folder = destination / pack["name"]
+    with zipfile.ZipFile(archive) as bundle:
+        keys = list(pack["files"])
+        if pack["chapters"]:
+            keys.append("scripts/pick.py")  # literal data only; never imported, executed or installed
+        for key in keys:
+            item = bundle.getinfo(pack["name"] + "/" + key)
+            if item.file_size > 2_000_000:
+                raise ValueError("Unexpected Skill file size.")
+            target = folder / key
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("xb") as stream:
+                stream.write(bundle.read(item))
+
+
 def rollback(backup, destination=PACK):
-    """Restore a pristine v1.56.0 backup for use with the previous plugin."""
+    """Restore a pristine, locally backed up motion pack. Other Skills are untouched."""
     root = _destination(destination)
     backup = Path(backup).expanduser().absolute()
     if (_linked(backup) or backup.parent.resolve() != root.resolve()
-            or not backup.name.startswith(".previous-1.56.0-")):
-        raise ValueError("Choose a v1.56.0 backup directory printed by --upgrade.")
+            or not backup.name.startswith((".previous-1.56.0-", ".previous-1.89.0-"))):
+        raise ValueError("Choose a v1.56.0 or v1.89.0 backup directory printed by --upgrade.")
     pack = SOURCES[0]
     out = root / pack["name"]
-    _check_legacy(backup / out.name)
+    restored = _prior_version(backup / out.name)
+    if not backup.name.startswith(f".previous-{restored}-"):
+        raise ValueError("Backup version mismatch.")
     _read_bundle(out, pack)
     _check_inventory(out, pack["files"], ROUTE_FILE, ROUTE_DIGEST)
     saved = _swap(backup / out.name, out, pack["version"])
-    print("Restored v1.56.0. Use the previous plugin version and fully restart ComfyUI.")
+    print(f"Restored v{restored}. Fully restart ComfyUI.")
     return saved
 
 
 def install(source, destination=PACK, *, upgrade=False):
-    source = Path(source).expanduser().resolve()
+    source = Path(source).expanduser().absolute()
+    if _linked(source):
+        raise ValueError("Select the original Skill folder or ZIP.")
+    if source.is_file() or (source.is_dir() and not any((source/p["name"]).is_dir() for p in SOURCES)):
+        archives = [source] if source.is_file() else [
+            z for p in SOURCES for z in [source / (p["name"]+"-v"+p["version"]+".zip")] if z.is_file()]
+        if archives:
+            with tempfile.TemporaryDirectory(prefix="t8-kling-") as td:
+                for archive in archives:
+                    _stage_zip(archive, Path(td))
+                return install(Path(td), destination, upgrade=upgrade)
+    source = source.resolve()
     destination = _destination(destination)
     bundles = [s for s in SOURCES if (source/s["name"]).is_dir()]
     if not bundles:
-        raise ValueError("Point to the parent folder containing kling45-motion-director or direct-kling45-mv.")
+        raise ValueError("Choose an original Skill ZIP or the directory containing the ZIPs or extracted Skills.")
     validated = {}
     cues = None
-    legacy = False
+    legacy = None
     for pack in bundles:
         name = pack["name"]
         validated[name] = _read_bundle(source/name, pack)
@@ -207,9 +256,8 @@ def install(source, destination=PACK, *, upgrade=False):
                 if not pack["chapters"]:
                     raise
                 if not upgrade:
-                    raise ValueError("Existing Skill differs. Use --upgrade for a pristine v1.56.0 install.") from None
-                _check_legacy(out)
-                legacy = True
+                    raise ValueError("Existing Skill differs. Use --upgrade for a pristine v1.56.0 or v1.89.0 install.") from None
+                legacy = _prior_version(out)
             else:
                 if pack["chapters"]:
                     _check_inventory(out, pack["files"], ROUTE_FILE, ROUTE_DIGEST)
@@ -231,8 +279,9 @@ def install(source, destination=PACK, *, upgrade=False):
                     (temp / ROUTE_FILE).write_bytes(cues)
                     decode((temp / ROUTE_FILE).read_bytes())
                 if upgrading:
-                    _check_legacy(out)
-                    backup = _swap(temp, out, "1.56.0")
+                    if _prior_version(out) != legacy:
+                        raise ValueError("Installation changed during upgrade.")
+                    backup = _swap(temp, out, legacy)
                 else:
                     publish_directory(temp, out)
         _read_bundle(out, pack)
@@ -255,7 +304,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, nargs="?")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--upgrade", action="store_true", help="Back up and replace an unmodified v1.56.0 pack.")
+    mode.add_argument("--upgrade", action="store_true", help="Back up and replace an unmodified v1.56.0 or v1.89.0 pack.")
     mode.add_argument("--rollback", metavar="BACKUP", type=Path, help="Restore a backup printed by --upgrade.")
     args = parser.parse_args()
     if (args.source is None) == (args.rollback is None):

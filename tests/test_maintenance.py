@@ -121,7 +121,7 @@ class MaintenanceTests(unittest.TestCase):
             kling_examples = load_tool("t8_kling45_examples", "kling45_canvas.py")
         STEMS = (*directional_examples.STEMS, *quality_examples.STEMS, *camera_examples.generate(), *hybrid_examples.STEMS, *strata_examples.STEMS, *speech_examples.STEMS, *moss_examples.STEMS, *authoring_examples.STEMS, *storyboard_examples.STEMS, *marker_examples.STEMS, *visual_examples.STEMS, *h3_image_examples.STEMS)
         happywan = {f"happywan_{name}_example" for name in HAPPYWAN_EXAMPLES}
-        self.assertEqual(kling_examples.check(), 7)
+        self.assertEqual(kling_examples.check(), 9)
         self.assertEqual(len(workflows), 21 + len(STEMS) + len(happywan) + len(kling_examples.STEMS))
         workflows = [p for p in workflows if p.stem not in happywan and p.stem not in kling_examples.STEMS]
         extra = [path for path in workflows if path.stem in STEMS]

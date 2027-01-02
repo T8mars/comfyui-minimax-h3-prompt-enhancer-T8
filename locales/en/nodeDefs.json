@@ -1030,7 +1030,7 @@
   },
   "Kling45PromptEnhancerT8": {
     "display_name": "Kling 4.5 Prompt Enhancer (T8)",
-    "description": "Write Kling 4.5 prompts, direct shots and revise selected beats using T8star direction. Never submits video jobs.",
+    "description": "Direct a single Kling 4.5 prompt, a continuous story or a targeted edit. No video or audio jobs.",
     "inputs": {
       "prompt": {
         "name": "Creative brief / script / revision"
@@ -1063,21 +1063,22 @@
       },
       "duration_seconds": {
         "name": "Delivered seconds (0: auto)",
-        "tooltip": "Final length. 0 reads the brief or assumes 10 s. For more than 45 s choose segments explicitly."
+        "tooltip": "Total delivered time. 0 reads the brief, defaulting to 90 s for story and 10 s otherwise. Over 45 s: choose segments or story."
       },
       "shot_count": {
         "name": "Shot count (0: auto, 1: continuous)",
-        "tooltip": "1 means a continuous shot. In segments mode this is shots per prompt, not the number of prompts."
+        "tooltip": "1 means a continuous shot. In segments and story, shots per part. Use 0 for timed scripts to keep one shot per line."
       },
       "total_chars": {
         "name": "Total prompt characters (0: auto)"
       },
       "split_mode": {
         "name": "Output grouping",
-        "tooltip": "single: one prompt. segments: split the plan, choose which prompt to export."
+        "tooltip": "single: one clip. segments: regular parts. story: plan a continuous film before writing each part. Timed scripts and event sheets skip planning."
       },
       "prompt_count": {
-        "name": "Number of prompts (0: automatic split)"
+        "name": "Number of prompts (0: automatic split)",
+        "tooltip": "Number of prompts, not shots. For story, 0 respects authored boundaries or plans roughly one part per 30 s, at most 45 s each."
       },
       "active_part": {
         "name": "Selected prompt (not a shot number)"
@@ -1166,7 +1167,8 @@
         "name": "Measure audio locally"
       },
       "cut_times": {
-        "name": "Cut times (delivery seconds)"
+        "name": "Cut times (delivery seconds)",
+        "tooltip": "single: shot cuts. story: whole-film part breaks, e.g. 26,59 for three parts over 90 s. Leave blank for automatic timing."
       },
       "system_prompt": {
         "name": "Additional system instructions"
@@ -1185,7 +1187,7 @@
         "tooltip": "Auto checks installed author data. Builtin never reads it. Verified reports availability. Private material stays local."
       },
       "chapter": {
-        "name": "Chapter override (X02–X522)"
+        "name": "Chapter override (X02–X852)"
       },
       "rewrite_mode": {
         "name": "Rewrite intensity"

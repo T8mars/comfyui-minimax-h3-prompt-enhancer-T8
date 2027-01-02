@@ -655,7 +655,7 @@ def prepare(v):
     ratio = field(v, "ratio", "adaptive", RATIOS)
     resolution = field(v, "resolution", "480p", ("480p", "1080p"))
     quality = field(v, "quality_mode", "check", ("check", "repair", "off"))
-    split = field(v, "split_mode", "single", ("single", "segments"))
+    split = field(v, "split_mode", "single", ("single", "segments", "story"))
     keep = field(v, "keep", "auto", ("auto", "first", "last", "both", "free"))
     brief = (v.get("prompt") or "").strip()
     plain, broken = unquoted(brief)
@@ -663,9 +663,23 @@ def prepare(v):
     mode, bindings, loaded = bind(v, channel, op, warnings)
     if keep == "auto":
         keep = {"first": "first", "first_last": "both", "last": "last"}.get(mode, "free")
-    revision = _revision(v) if op == "revise" else None
+    revision = _revision(v) if op == "revise" and split != "story" else None
     explicit = number(v.get("duration_seconds", 0), 0, 3600, "duration_seconds")
     locked = _protected(v, brief, plain, revision, warnings)
+    if mode in ("first", "last", "first_last"):
+        ratio = None
+    elif ratio == "adaptive" and channel not in ("vibex", "web"):
+        ratio = "16:9"
+    if profile == "auto" and op != "analyze" and any(_positive(plain, _MUSIC_VIDEO)):
+        profile = "mv"
+    if split == "story":
+        from .kling45_story import prepare as prepare_story
+        task = dict(channel=channel, operation=op, mode=mode, language=lang, profile=profile,
+                    brief=brief, plain=plain, bindings=bindings, revision=None, ratio=ratio,
+                    total_chars=number(v.get("total_chars", 0), 0, 100000, "total_chars", integer=True),
+                    sound_mode=v.get("sound_mode"), resolution=resolution, quality=quality, warnings=warnings,
+                    locked=locked, script=[], row_locks=[], keep=keep)
+        return prepare_story(v, task), loaded
     # Analysis questions describe the source, not a new video's length or shot budget.
     infer = not revision and op != "analyze"
     hints = plain.translate(_NUMERIC_WIDTH) if infer else ""
@@ -726,8 +740,6 @@ def prepare(v):
         warnings.append("free_crop_may_discard_keyframes")
     active = number(v.get("active_part", 1) if count > 1 else 1, 1, count, "active_part", integer=True)
     chars = number(v.get("total_chars", 0), 0, 100000, "total_chars", integer=True)
-    if profile == "auto" and op != "analyze" and any(_positive(plain, _MUSIC_VIDEO)):
-        profile = "mv"
     parts, elapsed = [], ZERO
     for i, length in enumerate(_part_lengths(total, count)):
         timing = clock(length, channel, keep, v.get("trim_start", -1))
@@ -755,10 +767,6 @@ def prepare(v):
         if alignment:
             parts[-1]["cut_alignment"] = alignment
         elapsed += length
-    if mode in ("first", "last", "first_last"):
-        ratio = None
-    elif ratio == "adaptive" and channel not in ("vibex", "web"):
-        ratio = "16:9"
     script_lines = [line for _, _, line in script]
     if script_lines and op != "analyze":
         row_locks = [[word for word in spoken_words(line) if word in locked] for line in script_lines]

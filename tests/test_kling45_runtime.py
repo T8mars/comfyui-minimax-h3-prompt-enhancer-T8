@@ -73,6 +73,141 @@ class Loopback(unittest.TestCase):
     def run_node(self, **more):
         return unpack(node.execute(**{**self.args, **more}))
 
+    @staticmethod
+    def outline():
+        return json.dumps(dict(
+            title="风里", question="她赶得上吗？", opening="年轻人站在站台边。",
+            answer="司机接过旗。", continuity="雪夜，同一站台。", inventory="女孩手中的旗子。",
+            throughline="女孩交旗，司机接旗。",
+            P01=dict(action="年轻人举起湿旗。", result="旗面朝右展开。", weight="short", bridge="风声"),
+            P02=dict(action="她递出旗子，司机说“收到”。", result="旗柄被司机接住。", weight="long", bridge="铁轮声")
+        ), ensure_ascii=False)
+
+    def test_story_planning_is_explicit_cloud_scoped_and_recoverable(self):
+        arg = dict(split_mode="story", duration_seconds=60, prompt_count=2, shot_count=1,
+                   prompt="她冒雪送旗，司机说“收到”。不要旁白。", skill_mode="verified")
+        for val in (False, 1, "true"):
+            with self.assertRaisesRegex(ValueError, "策划"):
+                self.run_node(**arg, allow_multiple_calls=val)
+        with self.assertRaises(ValueError):
+            self.run_node(**arg, allow_multiple_calls=True, reference_images={"image1":image})
+        with self.assertRaisesRegex(ValueError, "不同段"):
+            self.run_node(**arg, allow_multiple_calls=True, first_frame=image)
+        self.assertFalse(self.calls)
+        self.replies.extend([self.outline(), "年轻人举起旗，旗面朝右展开。", "司机接过旗子，说“收到”。"])
+        first = self.run_node(**arg, allow_multiple_calls=True)
+        again = self.run_node(**arg, allow_multiple_calls=True, active_part=2)
+        self.assertEqual(len(self.calls), 3)
+        self.assertEqual(again[4]["selection_llm_calls"], 0)
+        self.assertNotIn("收到", first[0])
+        self.assertIn("收到", again[0])
+        meta = first[-1]
+        self.assertEqual(meta["generation_calls"], 3)
+        self.assertEqual(meta["film"]["planning_calls"], 1)
+        self.assertEqual(meta["film"]["part_lengths"], [20,40])
+        self.assertEqual(meta["video_generation_calls"], 0)
+        self.assertEqual(meta["director"]["film_methods"], {"turns":"builtin","production":"builtin"})
+        outline, scene1, scene2 = [x[1]["messages"] for x in self.calls]
+        self.assertIn("story editor", outline[0]["content"])
+        self.assertNotIn("Write a scene", outline[0]["content"])
+        self.assertIn("收到", str(outline))
+        self.assertNotIn("收到", str(scene1))
+        self.assertIn("不要旁白", str(scene1))
+        self.assertIn("旗面朝右展开", str(scene2))
+        self.assertIn("风声", str(scene2))
+        self.assertNotIn("throughline", str(scene2))
+        self.assertEqual(first[3]["film"]["turnsheet"]["answer"], "旗柄被司机接住。")
+        self.assertEqual(first[3]["segments"][1]["story"]["enter"], first[3]["segments"][0]["story"]["exit"])
+        self.assertTrue(all(x[0].endswith("/chat/completions") for x in self.calls))
+
+    def test_story_single_supply_and_author_ending_outrank_the_plan(self):
+        arg = dict(prompt="她举起唯一的一张红旗。结尾司机把旗挂在车门边。", split_mode="story", prompt_count=2,
+                   shot_count=1, duration_seconds=60, allow_multiple_calls=True, quality_mode="repair")
+        good = self.outline().replace("司机说“收到”。", "司机接过。")
+        extra = good.replace("她递出旗子", "她递出另一张红旗")
+        self.replies.extend([extra,good,shots("年轻人用力举起一张红旗。"),shots("司机把旗挂在车门边。")])
+        _,_,_,plan,rep = self.run_node(**arg)
+        self.assertEqual(len(self.calls),4)
+        self.assertEqual(rep["repair_calls"],1)
+        self.assertEqual(rep["repair_reasons"],["story_inventory_review"])
+        self.assertEqual(rep["repair_outcome"],"corrected")
+        self.assertEqual(plan["film"]["turnsheet"]["answer"],"司机把旗挂在车门边")
+        self.assertNotIn("车门边",str(self.calls[2]))
+        self.assertIn("车门边",str(self.calls[3]))
+        self.assertNotIn("另一张红旗",str(self.calls[3]))
+
+    def test_story_writer_cannot_lose_the_actual_ending_after_spending_the_repair(self):
+        arg = dict(prompt="她举起唯一的一张红旗。结尾司机把旗挂在车门边。", split_mode="story", prompt_count=2,
+                   shot_count=2, duration_seconds=60, allow_multiple_calls=True, active_part=2, quality_mode="repair")
+        good = self.outline().replace("司机说“收到”。", "司机接过。")
+        extra = good.replace("她递出旗子", "她递出另一张红旗")
+        self.replies.extend([extra, good, shots("年轻人用力举起一张红旗。", "红旗迎风展开。"),
+                             shots("司机接旗后转身朝车门走去。", "他把旗子扔进河里。")])
+        prompt, _, _, plan, rep = self.run_node(**arg)
+        self.assertEqual(len(self.calls), 4)
+        self.assertEqual(rep["repair_calls"], 1)
+        self.assertIn("story_author_ending_restored", rep["warnings"])
+        self.assertIn("司机把旗挂在车门边", prompt)
+        self.assertNotIn("扔进河里", prompt)
+        self.assertEqual(prompt, plan["segments"][-1]["prompt"])
+        self.assertEqual(plan["segments"][-1]["shots"][-1]["action"], plan["film"]["turnsheet"]["answer"])
+
+    def test_story_check_only_flags_a_different_result_without_an_extra_call(self):
+        arg = dict(prompt="年轻人递旗。结尾司机把旗挂在车门边。", split_mode="story", prompt_count=2,
+                   shot_count=1, duration_seconds=60, allow_multiple_calls=True, active_part=2, quality_mode="check")
+        good = self.outline().replace("司机说“收到”。", "司机接过。")
+        self.replies.extend([good, shots("年轻人举旗。"), shots("他转身将旗子放在座椅上。")])
+        prompt, _, _, _, rep = self.run_node(**arg)
+        self.assertEqual(len(self.calls), 3)
+        self.assertEqual(rep["repair_calls"], 0)
+        self.assertIn("story_ending_review", rep["warnings"])
+        self.assertIn("座椅", prompt)
+
+    def test_story_incomplete_outline_cannot_replace_an_existing_plan(self):
+        self.replies.append("树枝弯下。")
+        prev = self.run_node()
+        arg = dict(split_mode="story", prompt_count=2, duration_seconds=58, allow_multiple_calls=True)
+        bad = json.loads(self.outline())
+        bad["P02"] = bad["P01"]
+        self.replies.extend(['{"P01":{}}', json.dumps(bad)])
+        with self.assertRaisesRegex(ValueError,"重复"):
+            self.run_node(**arg, quality_mode="repair")
+        self.assertEqual(len(self.calls), 3)
+        saved = self.run_node(recovery_action="restore_last")
+        self.assertEqual(prev[0], saved[0])
+        self.assertEqual(len(self.calls), 3)
+
+    def test_story_repair_budget_is_shared_by_the_whole_outline_and_all_shots(self):
+        self.replies.extend(["{}", self.outline(), "{}", shots("不能用的第二次修正。")])
+        with self.assertRaises(Exception):
+            self.run_node(split_mode="story", quality_mode="repair", prompt_count=2, duration_seconds=60,
+                          allow_multiple_calls=True)
+        self.assertEqual(len(self.calls), 3)
+        self.assertEqual(len(self.replies), 1)
+
+    def test_story_user_timeline_skips_outline_and_preserves_per_shot_context(self):
+        arg = dict(prompt="0–12秒：她按住车门。\n12–26秒：他抬手。\n26–52秒：他轻声说“走吧”。",
+                   duration_seconds=0, shot_count=0, split_mode="story", allow_multiple_calls=True)
+        self.replies.extend([shots("她按住车门。", "他慢慢抬手。"), shots("他轻声说“走吧”。")])
+        first = self.run_node(**arg)
+        self.assertEqual(first[-1]["film"]["planning_calls"], 0)
+        self.assertEqual(first[-1]["film"]["part_lengths"], [26,26])
+        self.assertEqual(len(self.calls), 2)
+        self.assertNotIn("走吧", str(self.calls[0]))
+        self.assertIn("走吧", str(self.calls[1]))
+        self.assertIn("script_event", str(self.calls[0]))
+        self.assertNotIn("车门", str(self.calls[1]))
+        self.assertEqual(first[3]["film"]["post"]["dialogue_windows"][0]["window"], [26,52])
+
+    def test_story_single_authored_event_does_not_need_cloud_plan_consent(self):
+        event = dict(id="a",start=0,end=6,action="风吹门。",result="门打开。")
+        sheet = dict(duration=6,question="开了吗？",answer="开了。",events=[event])
+        self.replies.extend([shots("风推开门。")])
+        _,_,_,_,rep = self.run_node(split_mode="story",prompt=json.dumps(sheet,ensure_ascii=False))
+        self.assertEqual(rep["film"]["planning_calls"], 0)
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("event_id", str(self.calls[0]))
+
     def test_shared_writer_system_and_user_are_separate(self):
         config = {"schema_version": provider.PROVIDER_CONFIG_SCHEMA, "provider": provider.PROVIDER_OPENAI,
                   "custom_model": "shared-writer", "openai_base_url": self.args["openai_base_url"]}

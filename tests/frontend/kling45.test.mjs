@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {MODES} from "../../web/js/h3_image_ui.mjs";
 import {
-    ID, NAMES, STATE, briefHints, init, page, pictureRows, project, readMap, refresh, restore, reviewDirector, reviewMedia, reviewRows, serialize, summary, widget
+    ID, NAMES, STATE, briefHints, connected, inputLink, init, page, pictureRows, project, readMap, refresh, restore, reviewDirector, reviewMedia, reviewRows, serialize, summary, widget
 } from "../../web/js/kling45_ui.mjs";
 
 const NUMBER = new Set("shot_count duration_seconds total_chars prompt_count active_part trim_start bpm beat_offset local_context_size local_max_tokens local_video_sample_fps seed".split(" "));
@@ -488,4 +488,88 @@ test("Kling: unresolved writers and linked model choices cannot claim an offline
     p.inputs=[];refresh(n);assert.equal(summary(n).model,"chosen.gguf");
     pin.link=null;n.inputs.push({name:"api_mode",link:8});refresh(n);
     assert.equal(summary(n).network,null);assert.match(summary(n).writer,/执行时确定/);
+});
+
+test("Kling story: 56-field legacy map, per-part counts and local preview without graph execution",()=>{
+    const n=fixture();
+    set(n,"split_mode","story");
+    set(n,"prompt","一分半，分成三段，每段4个镜头。她说“只剩两秒”。");
+    const s=summary(n);
+    assert(s.film && s.planner);
+    assert.deepEqual([s.seconds,s.prompts,s.shots_per_prompt],[90,3,4]);
+    assert(visible(n,"prompt_count") && visible(n,"active_part"));
+    assert(widget(n,"cut_times").label.includes("全片分段点"));
+    assert(n.widgets.find(w=>w.k45status).label.includes("整片工作台"));
+    set(n,"prompt","2 minutes 12 seconds, 4 parts, 3 shots per part.");
+    assert.deepEqual([summary(n).seconds,summary(n).prompts,summary(n).shots_per_prompt],[132,4,3]);
+    set(n,"prompt","三分之二的桥面在逆光里，等一分钟后，车子停下。");
+    assert.equal(summary(n).seconds,90);
+    set(n,"cut_times","23,65");
+    assert.equal(summary(n).prompts,3);
+    assert(!summary(n).warnings.some(x=>x.includes("分段点")));
+    const obj={properties:{}};
+    serialize(n,obj);
+    assert.equal(obj.widgets_values.length,56);
+    const next=fixture();
+    restore(next,readMap(next,obj));refresh(next,true);
+    assert.equal(summary(next).seconds,90);
+    assert.equal(widget(next,"cut_times").value,"23,65");
+    assert.equal(widget(next,"split_mode").value,"story");
+    set(next,"split_mode","single");
+    assert(!summary(next).film);
+    assert(!visible(next,"active_part"));
+    assert(!widget(next,"cut_times").label.includes("分段点"));
+});
+
+test("Kling story: exact timeline, declared breaks, invalid event boundary and no planner cost on authored text",()=>{
+    const n=fixture();
+    set(n,"split_mode","story"); set(n,"active_part",2);
+    set(n,"prompt","0–9秒：A\n9–25秒：B\n25–40秒：C\n40–58秒：D\n58–70秒：E");
+    let data=summary(n);
+    assert.equal(data.story_source,"timeline");
+    assert.deepEqual([data.seconds,data.prompts,data.shots_per_prompt],[70,2,2]);
+    assert(!data.planner);
+    set(n,"shot_count",2);
+    assert(summary(n).warnings.some(t=>/无法完整分段|时间稿/.test(t)));
+    set(n,"shot_count",0);set(n,"cut_times","35");
+    assert(summary(n).warnings.some(t=>t.includes("分段点")));
+    set(n,"cut_times","");
+    const doc={duration:70,events:[{start:0,end:25},{start:25,end:40},{start:40,end:70}],
+        part_breaks:[25,40],source_format:"timed_shots"};
+    set(n,"prompt",JSON.stringify(doc));
+    data=summary(n);
+    assert.deepEqual([data.story_source,data.seconds,data.prompts,data.shots_per_prompt],["events",70,3,1]);
+    set(n,"prompt","第1段：车子进站。\n第2段：车门打开。");set(n,"duration_seconds",60);
+    assert(!summary(n).planner);
+    assert.equal(summary(n).prompts,2);
+    set(n,"api_mode","T8 Offline");set(n,"prompt","一段梗概。");
+    assert(summary(n).warnings.some(t=>t.includes("每镜一行")));
+});
+
+test("Kling story: unknown wires are never replaced by cached values; network consent before even a one-part plan",()=>{
+    const n=fixture();
+    set(n,"split_mode","story");set(n,"duration_seconds",30);set(n,"prompt","小车在风中向前滑行。");
+    set(n,"api_mode",MODES.find(x=>x.includes("OpenAI")));
+    assert(summary(n).warnings.some(x=>x.includes("多次写词")));
+    n.inputs.push({name:"prompt",type:"STRING",link:665},{name:"prompt_count",type:"INT",link:778});
+    refresh(n,true);
+    assert(summary(n).linked_brief_unknown);
+    assert.equal(summary(n).story_source,"unknown");
+    assert.equal(summary(n).prompts,"auto");
+    assert.equal(n.inputs.find(p=>p.name==="prompt_count").link,778);
+});
+
+test("Kling uses live LiteGraph links, including slot and link zero, but keeps the Classic fallback",()=>{
+    const link={id:0,origin_id:5,origin_slot:0};
+    const node={graph:{},inputs:[{get link(){throw Error("deprecated input reader");}}],
+        getInputLink(i){return i===0?link:null;},isInputConnected(i){return i===0;}};
+    assert.equal(connected(node,0),true);
+    assert.equal(inputLink(node,0),link);
+    assert.equal(inputLink(node,-1),null);
+    assert.equal(connected(node,1),false);
+    const old={graph:{links:new Map([[0,link]])},inputs:[{link:0},{link:null}]};
+    assert.equal(connected(old,0),true);
+    assert.equal(inputLink(old,0),link);
+    assert.equal(connected(old,1),false);
+    assert.equal(inputLink(old,1),null);
 });

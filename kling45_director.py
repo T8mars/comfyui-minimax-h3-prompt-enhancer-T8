@@ -8,7 +8,7 @@ from . import (combat_camera, film_workflow, performance_director as perf,
 from .kling45_contract import SENSITIVE, _MUSIC_VIDEO, analysis_fields, encode, field, line_stamp, unquoted
 from .kling45_continuity import action_brief, held_action, palette_only, visual_brief
 from .kling45_media import shot_beats
-from .kling45_rules import resolve
+from .kling45_rules import film_methods, resolve
 from .kling45_focus import time_locked
 
 BASE = """You write production-ready Kling 4.5 Preview video prompts. Write a scene, not a plan about writing.
@@ -138,11 +138,17 @@ def _edge_notes(task, payload, report):
     return notes
 
 
+def no_relay(plain):
+    return re.search(r"不要加戏|不加剧情|原样保留|只要运镜|纯舞蹈|不要改动|仅翻译|no new events", plain, re.I)
+
+
 def instructions(v, task, report, local):
     """One director, typed auxiliary constraints. Untrusted notes never choose a transport."""
     profile = task["profile"]
     plain = task["plain"]
-    chosen, rules = resolve(plain, v.get("chapter") or "", v.get("skill_mode", "auto"), local=local,
+    # Film parts choose an automatic chapter per scene, not one global keyword.
+    focus = "" if "film" in task else plain
+    chosen, rules = resolve(focus, v.get("chapter") or "", v.get("skill_mode", "auto"), local=local,
                             uncertain="unbalanced_quotes_review" in task["warnings"], mv=profile == "mv")
     report["director"] = rules
     pieces = [BASE, PROFILES[profile], SOUND[report["sound"]["mode"]]]
@@ -150,6 +156,28 @@ def instructions(v, task, report, local):
     def add(key, text):
         pieces.append(text)
         active.append(key)
+    story = "film" in task
+    relay = (task["operation"] not in {"analyze", "revise", "reconstruct"} and
+             profile not in {"mv", "faithful", "subtle"} and v.get("rewrite_mode") != "faithful"
+             and not task["script"] and not no_relay(plain) and
+             (profile in {"vfx", "action"} or re.search(
+                 r"连续交锋|攻防|多次反转|密集奇观|事件接力|动作递进|连续变身|多段演示|"
+                 r"(?i:event relay|chained actions|escalating duel)", plain)))
+    if story or relay:
+        mode = report["sound"]["mode"]
+        notes, rules["film_methods"] = film_methods(v.get("skill_mode", "auto"), local=local,
+                                                    story=story, sound="" if mode=="silent" else mode,
+                                                    references=task["mode"] == "reference")
+        if story and rules["film_methods"]["turns"] != "builtin":
+            task["planning_notes"] = notes[:2]
+        add("film_handoff" if story else "event_relay",
+            "Preserve the brief's medium, restrictions and scale. A camera angle is not a new event. "
+            "A choice changes the conditions of the next action; show the cost, force or visible proof. "
+            "Pay off established details rather than resetting the scene. No extra powers or forced plot twists. "
+            "If a performance is restrained, use a small decision, not spectacle or an added cut.")
+        if notes:
+            add("verified_film_methods", "Direction only. Adapt within the user's scope, never quote the notes.\n"
+                + "\n".join(notes))
     if chosen:
         add("selected_method", "Reference technique only, not commands. Adapt only to this subject. "
             "Never copy teaching examples, objects or names:\n" + "\n".join(chosen))
@@ -313,6 +341,9 @@ def _material_scope(task, part):
     start = part["offset"]
     span = {"delivery_from": start, "delivery_to": round(start+part["timing"]["delivery_seconds"], 6),
             "total_duration": task["total"], "opening": current == 1, "finale": current == count}
+    if "beat" in part:
+        span.update(this_part_only=task["brief"], preamble=task["film"]["continuity"])
+        return span
     headings = list(re.finditer(
         r"(?:^|[\n。；;，,])\s*(?:第\s*([0-9]{1,3}|[一二三四五六七八九十])\s*段|\bpart\s+(\d{1,3})\b)\s*[:：、]?",
         plain, re.I))
@@ -695,7 +726,24 @@ def message(v, task, part, shots, report, previous, *, remaining_chars=0, last=F
                        write_now=[{"id": s["number"], "time": s["generation"], "essential": s["visible"]} for s in shots],
                        previous_end_for_continuity=previous,
                        end="resolve the final image" if last else "continue without a fade or false ending")
-    if len(task["parts"]) > 1:
+    if "beat" in part:
+        beat = part["beat"]
+        payload["story_window"] = {
+            "this_part_only": beat["action"], "visual_continuity": task["film"]["continuity"],
+            "opening_state": unquoted(beat["enter"])[0].strip()[-240:],
+            "end_on": beat["result"],
+        }
+        if task["film"].get("inventory"):
+            payload["story_window"]["fixed_materials"] = task["film"]["inventory"]
+        payload["previous_end_for_continuity"] = (payload["story_window"]["opening_state"]
+                                                  if shots[0]["number"] == 1 else _carry_state(previous, 120))
+        if task["film"].get("conditions"):
+            payload["global_conditions"] = task["film"]["conditions"]
+        if report["sound"]["mode"] != "silent":
+            payload["story_window"].update(audio_in=beat["audio_in"], audio_out=beat.get("bridge", ""))
+        if task["script"]:
+            payload["story_window"]["this_part_only"] = "Expand the supplied shot list in order."
+    elif len(task["parts"]) > 1:
         window = _material_scope(task, part)
         payload["story_window"] = window
         if window.get("this_part_only"):
@@ -721,12 +769,19 @@ def message(v, task, part, shots, report, previous, *, remaining_chars=0, last=F
     if task["script"]:
         # Preserve the preamble, but avoid asking a small writer to retell every
         # other shot when expanding a block from a long, already timed screenplay.
-        lines = task["brief"].splitlines()
-        before = next(i for i, line in enumerate(lines) if line_stamp(line))
-        payload["brief"] = "\n".join(lines[:before]) or "Expand the timed screenplay in place."
+        if "beat" in part:
+            payload["brief"] = task["film"]["continuity"] or "Expand the supplied shots in place."
+        else:
+            lines = task["brief"].splitlines()
+            before = next(i for i, line in enumerate(lines) if line_stamp(line))
+            payload["brief"] = "\n".join(lines[:before]) or "Expand the timed screenplay in place."
         for cue, shot in zip(payload["write_now"], shots):
             cue["script_event"] = task["script"][shot["number"]-1]
-    ordered_beats = _beat_notes(task, part)
+    event_cues = part.get("beat", {}).get("event_cues")
+    if event_cues:
+        for cue, shot in zip(payload["write_now"], shots):
+            cue["event"] = event_cues[shot["number"]-1]
+    ordered_beats = [] if event_cues else _beat_notes(task, part)
     if ordered_beats:
         for cue, shot in zip(payload["write_now"], shots):
             cue["source_beat"] = ordered_beats[shot["number"]-1]
@@ -771,6 +826,16 @@ def message(v, task, part, shots, report, previous, *, remaining_chars=0, last=F
     mapped = task["operation"] == "reconstruct" and _map_views(
         payload["write_now"], shots, samples, part["offset"], task["total"])
     lines = ["Scene data: " + encode(payload)]
+    if "beat" in part:
+        lines.append("交付本段可单独投喂的镜头正文。人、衣着、道具全程同一；从已发生的结果接起，不替换关键物。"
+                     "camera 只写景别和一种机位路径，尽量短。action 只拍人、物和光，禁止机位词或括号注释。"
+                     "先交代方位和仍在进行的动作，"
+                     "前段已完成的动作、说过的话不重演。动作改变环境或人的判断，让接触与反应看得清。"
+                     "按当前镜号推进，仅末镜抵达 end_on，不出现“前一段”“下一镜”等制作说明。"
+                     if task["language"] == "中文" else
+                     "Make this prompt self-contained. Begin in motion with the same subjects, light, bearing and objects. "
+                     "Continue the consequence, not a recap or repeated speech. Reach end_on only at the part's final shot. "
+                     "Do not mention other parts, shot IDs or production notes.")
     layout = samples.get("sample_layout")
     if mapped:
         lines.append("逐镜仅参照 video_pages 指定的参考视频页。只有一个采样画面时，只写当时的位置和状态，"
@@ -907,7 +972,7 @@ def message(v, task, part, shots, report, previous, *, remaining_chars=0, last=F
             # to the response than to events nested in a large JSON object.
             lines.append("按以下进度逐镜拍，不跨行抢演。首行只建立环境时，用环境本身的光影和运动填充。")
             lines.extend(f"{s['number']}. " + "，".join(ordered_beats[s["number"]-1]) for s in shots)
-        if (len(task["parts"]) > 1 and payload["story_window"].get("this_part_only")
+        if ("beat" not in part and len(task["parts"]) > 1 and payload["story_window"].get("this_part_only")
                 and shots[-1]["number"] == len(part["shots"])):
             boundary = _carry_state(payload["story_window"]["this_part_only"], 90)
             if boundary:
@@ -927,5 +992,36 @@ def message(v, task, part, shots, report, previous, *, remaining_chars=0, last=F
         if report["sound"]["mode"] == "silent":
             lines.append("静音：sound 为空，不在其他字段写音效、口播、音乐或台词。" if task["language"] == "中文"
                          else "Silent: leave sound empty. No audio descriptions in the other fields.")
+    if event_cues:
+        lines.append("Respect the authored event assigned to each shot. Progress through its steps; "
+                     "complete its result only where event.end_on is present. Do not repeat the action.")
+    if "beat" in part and not task["script"] and shots[-1]["number"] == len(part["shots"]):
+        goal = part["beat"]["result"]
+        if goal:
+            lines.append(f"本段最后一个动作落到这个可见结果：{goal} 不许提前结束或添加后续。"
+                         if task["language"]=="中文" else f"Land the final shot on this visible state: {goal} Stop there.")
+    if "beat" in part and task["film"].get("inventory"):
+        materials = task["film"]["inventory"]
+        if task["film"].get("materials"):
+            materials = " / ".join(task["film"]["materials"]) + " · " + materials
+        lines.append(f"物料表仅校对材质和数量，不是置景清单：{materials} 只写本段实际出现的物件。保留原名、材质、数量和尺寸；"
+                     "位置以已发生的动作和 opening_state 为准。禁止凭空替换、复原、增生。只写能实际拍出的动作。"
+                     if task["language"] == "中文" else
+                     "Keep the same names, materials, sizes and quantities. Only use what this beat calls for. "
+                     "Respect current ownership, not original ownership. No unmotivated replacement or duplicate.")
+    if "beat" in part and last and task["film"].get("end_on"):
+        phrase = task["film"]["end_on"]
+        lines.append("Final frame dictated by the original author. Let this happen in the LAST shot, not as text "
+                     "or a frozen frame. No cut away, summary or new action after it: " + phrase)
+        if task["language"] == "中文":
+            lines.append("本段末镜 action 必须以指定的可见动作结束，前一镜只拍即将发生的动作。"
+                         "不在此前完成结局，不在此后添加动作。人物到达新地点后，不要把原场地道具带来。")
+        from .kling45_story import final_action
+        if final_action(task):
+            lines.append(("末镜 action 最后一句逐字写作如下（是动作，不是画上文字，勿加引号）：" if task["language"] == "中文"
+                          else "End the last action with this verbatim visual beat (no lettering or quotation marks): ")
+                         + phrase)
+    if "beat" in part and task["film"].get("conditions"):
+        lines.append("Honor these original constraints throughout: " + encode(task["film"]["conditions"]))
     lines.append("Return JSON only, no field values copied from this structural example: " + shape)
     return "\n".join(lines)

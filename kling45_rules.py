@@ -23,6 +23,14 @@ PACK = ROOT / "runtime" / "kling45"
 SOURCES = json.loads((ROOT / "kling45_sources.json").read_text(encoding="utf-8"))
 INDEX = {i: name for a, b, name in SOURCES[0]["chapters"] for i in range(a, b+1)}
 
+# The two motion director releases share the exact same chapter corpus
+# and cue table. v1.91 adds a new whole-film layer, not more numbered chapters.
+_prior = SOURCES[0]["previous"]
+PREVIOUS = {"version": _prior["version"], "files": {
+    "SKILL.md": _prior["skill"], **{path: SOURCES[0]["files"][path] for _, _, path in SOURCES[0]["chapters"]}
+}}
+
+
 # The old bundle has byte-identical X02-X522 files. Keep existing workflows
 # working even when the owner has not upgraded the private directory yet.
 _LEGACY = {"version": "1.56.0", "files": {
@@ -224,15 +232,16 @@ def resolve(brief, requested, choice, *, local, uncertain=False, mv=False):
         report["notes"].append("private_pack_local_only_builtin_selected")
     legacy = False
     if private:
-        for version in (SOURCES[0], _LEGACY):
+        for version in (SOURCES[0], PREVIOUS, _LEGACY):
             try:
                 verified_file(pack, version, "SKILL.md")
             except (ValueError, OSError):
                 continue
             report["pack_version"] = version["version"]
             legacy = version is _LEGACY
-            if legacy:
+            if version is not SOURCES[0]:
                 report["notes"].append("legacy_pack_upgrade_available")
+            if legacy:
                 report["chapter_count"] = 521
             break
         else:
@@ -281,3 +290,51 @@ def resolve(brief, requested, choice, *, local, uncertain=False, mv=False):
         except (ValueError, OSError):
             report["notes"].append("mv_verified_pack_unavailable")
     return lines, report
+
+
+def film_methods(choice, *, local, story, sound, references=False):
+    """Read only reviewed paragraphs of pinned notes; never prompts, examples or tool sections.
+
+    The standalone story Skill and the motion Skill have identical production
+    chapters. Pick one verified copy, never double the instructions or requests.
+    """
+    selection = {"turns": "builtin", "production": "builtin" if story else "off"}
+    if not local or choice == "builtin":
+        return [], selection
+    lines = []
+    motion, standalone = SOURCES[0], SOURCES[2]
+
+    def paragraphs(source, pages):
+        root = PACK / source["name"]
+        verified_file(root, source, "SKILL.md")
+        items = []
+        for page, positions in pages:
+            data = verified_file(root, source, f"references/{page}.md").splitlines()
+            for i in positions:
+                # Line positions are part of this version's hash-pinned contract.
+                raw = re.sub(r"^(?:[-*]|\d+\.)\s+", "", data[i-1]).replace("**", "")
+                if not raw or re.search(r"https?://|(?:references|scripts)/|" + chr(96), raw):
+                    raise ValueError("Unexpected method text.")
+                items.append(raw)
+        return items
+
+    try:
+        lines.extend(paragraphs(motion, [("story-turns", (9, 14, 34) if story else (14, 18))]))
+        selection["turns"] = motion["name"] + "/" + motion["version"]
+    except (OSError, ValueError, IndexError):
+        pass
+    if story:
+        pages = [("story-production", (38,) if sound else (9,))]
+        if references:
+            pages.append(("story-production", (35,)))
+        if sound == "voiceover":
+            pages.append(("seed-audio", (22,)))
+        for source in (standalone, motion):
+            try:
+                methods = paragraphs(source, pages)
+            except (OSError, ValueError, IndexError):
+                continue
+            lines.extend(methods)
+            selection["production"] = source["name"] + "/" + source["version"]
+            break
+    return lines, selection
